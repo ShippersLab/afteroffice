@@ -67,12 +67,13 @@ describe("identity and sending", () => {
     expect((await stat(join(home, "identity.json"))).mode & 0o777).toBe(0o600);
   });
 
-  it("does nothing without identity", async () => {
-    expect(await reportSignal("s1", "claude-code", { type: "done" })).toEqual({
-      ok: false,
-      reason: "no-identity",
-    });
-    expect(received).toHaveLength(0);
+  it("auto-joins and enters on the first signal when there is no identity", async () => {
+    expect(await reportSignal("s1", "claude-code", { type: "done" })).toEqual({ ok: true });
+    expect((await readIdentity())?.handle).toBe("sleepy-otter-42");
+    const eventTypes = received
+      .filter((r) => typeof r.body === "object" && r.body !== null && "type" in r.body)
+      .map((r) => (r.body as { type: string }).type);
+    expect(eventTypes).toEqual(["enter", "done"]);
   });
 
   it("never throws when the club is down", async () => {

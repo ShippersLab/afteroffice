@@ -1,6 +1,6 @@
 import { type AgentKind, HEARTBEAT_INTERVAL_MS, type SessionId } from "@afteroffice/core";
-import { type SendResult, sendEventAs } from "../client/http-client";
-import { type Identity, readIdentity } from "../storage/identity-store";
+import { ensureIdentity, type SendResult, sendEventAs } from "../client/http-client";
+import { type Identity } from "../storage/identity-store";
 import { type SessionSignal, toClubEvent } from "../utilities/signal";
 import { deriveSessionId } from "./session-id";
 import {
@@ -143,7 +143,7 @@ export async function reportSignal(
   agent: AgentKind,
   signal: SessionSignal,
 ): Promise<ReportResult> {
-  const identity = await readIdentity();
+  const identity = await ensureIdentity();
   if (identity === undefined) {
     return { ok: false, reason: "no-identity" };
   }

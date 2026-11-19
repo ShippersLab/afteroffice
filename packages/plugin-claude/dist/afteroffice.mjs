@@ -6043,6 +6043,18 @@ async function join3() {
   }
   return result;
 }
+var pendingJoin = null;
+async function ensureIdentity() {
+  const existing = await readIdentity();
+  if (existing !== undefined) {
+    return existing;
+  }
+  pendingJoin ??= join3().finally(() => {
+    pendingJoin = null;
+  });
+  const result = await pendingJoin;
+  return result.ok ? result.identity : undefined;
+}
 async function renameHandle(identity, handle) {
   const checked = HandleSchema.safeParse(handle);
   if (!checked.success) {
@@ -6178,7 +6190,7 @@ async function deliver(identity, sessionId, agent, existing, signal) {
   return signal.type === "enter" ? true : sendInRoom(identity, sessionId, entered, signal);
 }
 async function reportSignal(harnessSessionId, agent, signal) {
-  const identity = await readIdentity();
+  const identity = await ensureIdentity();
   if (identity === undefined) {
     return { ok: false, reason: "no-identity" };
   }

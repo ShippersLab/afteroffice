@@ -87,6 +87,20 @@ export async function join(): Promise<JoinResult> {
   return result;
 }
 
+let pendingJoin: Promise<JoinResult> | null = null;
+
+export async function ensureIdentity(): Promise<Identity | undefined> {
+  const existing = await readIdentity();
+  if (existing !== undefined) {
+    return existing;
+  }
+  pendingJoin ??= join().finally(() => {
+    pendingJoin = null;
+  });
+  const result = await pendingJoin;
+  return result.ok ? result.identity : undefined;
+}
+
 export async function renameHandle(identity: Identity, handle: string): Promise<RenameResult> {
   const checked = HandleSchema.safeParse(handle);
   if (!checked.success) {
