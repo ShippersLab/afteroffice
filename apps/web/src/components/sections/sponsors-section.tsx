@@ -1,11 +1,11 @@
 import { SITE } from "../../content/site";
 import { SPONSORS } from "../../content/sponsors";
-import { priceToBeat } from "../../utilities/price-to-beat";
 import { Section, type SectionHeadingProps } from "../layout/section";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { IconBadge } from "../ui/icon";
+import { SponsorPlacementRow } from "./sponsor-row";
 
 export const SponsorsSection = ({ heading }: SectionHeadingProps) => (
   <Section heading={heading} id="sponsors" title={SPONSORS.title} lead={SPONSORS.lead}>
@@ -14,19 +14,12 @@ export const SponsorsSection = ({ heading }: SectionHeadingProps) => (
         <Badge tone="amber">{SPONSORS.label}</Badge>
         <h2 className="text-2xl">{SPONSORS.rulesTitle}</h2>
         <ol className="grid w-full gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {SPONSORS.rules.map((rule, index) => (
+          {SPONSORS.rules.map((rule) => (
             <li key={rule.title}>
-              <Card className="h-full">
-                <div className="flex items-start gap-3">
-                  <IconBadge name={rule.icon} tone="amber" />
-                  <div className="min-w-0">
-                    <span className="font-mono text-xs text-muted" aria-hidden="true">
-                      0{index + 1}
-                    </span>
-                    <h3 className="text-lg">{rule.title}</h3>
-                    <p className="mt-1 text-sm text-muted">{rule.body}</p>
-                  </div>
-                </div>
+              <Card className="flex h-full flex-col gap-3">
+                <IconBadge name={rule.icon} tone="amber" />
+                <h3 className="text-lg">{rule.title}</h3>
+                <p className="text-sm text-muted">{rule.body}</p>
               </Card>
             </li>
           ))}
@@ -40,31 +33,7 @@ export const SponsorsSection = ({ heading }: SectionHeadingProps) => (
         <ul className="grid w-full gap-3">
           {SPONSORS.board.map((placement) => (
             <li key={placement.name}>
-              <Card className="grid gap-4 p-5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] sm:items-center">
-                <div className="flex min-w-0 items-center gap-3">
-                  <IconBadge name={placement.icon} tone="amber" />
-                  <div className="min-w-0">
-                    <h3 className="text-lg">{placement.name}</h3>
-                    <p className="text-sm text-muted">{placement.detail}</p>
-                  </div>
-                </div>
-                <dl className="flex items-baseline justify-between gap-3 sm:block">
-                  <dt className="font-mono text-xs text-muted">Holder</dt>
-                  <dd
-                    className={
-                      placement.holder ? "text-base font-semibold" : "text-base text-muted"
-                    }
-                  >
-                    {placement.holder ?? SPONSORS.holderOpen}
-                  </dd>
-                </dl>
-                <dl className="flex items-baseline justify-between gap-3 sm:block">
-                  <dt className="font-mono text-xs text-muted">Price to beat</dt>
-                  <dd className="text-base font-semibold text-amber">
-                    {priceToBeat(placement, SPONSORS.minimumRaise)} USD per week
-                  </dd>
-                </dl>
-              </Card>
+              <SponsorPlacementRow placement={placement} />
             </li>
           ))}
         </ul>

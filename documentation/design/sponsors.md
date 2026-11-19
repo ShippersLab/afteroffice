@@ -39,18 +39,16 @@ Sizes are in pixel cells at 1x. The engine draws them at the room's integer scal
 | `neon` | Neon sign above the bar | 64x12 | Wordmark redrawn as neon tubes |
 | `bar` | Bar front | 44x9 | "Tonight's bar is on [BRAND]", with a Sponsored label floating above the counter |
 
-## 4. How we sell them: the leaderboard
+## 4. How we sell them: pay once, outbid to take over
 
-Every placement has a leaderboard. The brand paying the most per week holds the spot.
+Every placement goes to the brand that paid the most, with no expiry.
 
-- Each placement has a list price per week. That is the minimum offer.
-- A new offer must beat the current holder by at least 25 USD per week. It takes the spot right away.
-- When a brand's paid period ends, it drops off and the next highest offer takes over.
-- A brand may raise its offer any time to win a spot back.
-- An outbid brand keeps its paid days as credit added to the end of its period, or asks for a refund of the unshown days.
-- A week starts on Monday at 00:00 UTC, the same for every viewer. A brand may hold several placements.
-- List prices per week in USD: billboard 175, center frame 125, neon 100, poster 100, bar 100.
-- Everything is handled by hand for now: offers come in by email, we update the leaderboard in `apps/web/src/content/sponsors.ts`, upload the approved pixel logo and set the dates in the sponsor config.
+- Each placement has a one time list price in Argentine pesos. That is the minimum payment.
+- To take a held spot, pay more than the current holder. One peso more is enough.
+- A brand may raise its own payment any time to win a spot back.
+- Every floor shows the same brands.
+- List prices in Argentine pesos: billboard 10.000, center frame 10.000, neon 5.000, poster 5.000, bar 5.000.
+- Everything is handled by hand for now: offers come in by email, we update the leaderboard in `apps/web/src/content/sponsors.ts` and upload the approved pixel logo.
 - No sponsor panel, no takeovers, no sponsored toasts yet.
 
 ## 5. Creative spec
