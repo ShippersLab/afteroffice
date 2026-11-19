@@ -11,6 +11,7 @@ export function rateLimit(limiter: LimiterName, keyOf: KeyOf) {
     if (!outcome.success) {
       return errorResponse(c, 429, "rate_limited");
     }
+
     await next();
   });
 }
