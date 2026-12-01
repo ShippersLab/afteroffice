@@ -83,6 +83,16 @@ function anyPainted(pixels: Pixels, xs: readonly number[], ys: readonly number[]
   return xs.some((x) => ys.some((y) => pixels.getColor(x, y) !== null));
 }
 
+function lowestPainted(pixels: Pixels, xs: readonly number[]): number {
+  let lowest = -1;
+  for (let y = 0; y < pixels.height; y += 1) {
+    if (xs.some((x) => pixels.getColor(x, y) !== null)) {
+      lowest = y;
+    }
+  }
+  return lowest;
+}
+
 function signature(pixels: Pixels): string {
   return pixels.data.join(",");
 }
@@ -113,6 +123,20 @@ describe("agent art", () => {
       expect(anyPainted(pixels, [10, 11], [9, 10, 11, 12, 13, 14])).toBe(true);
       expect(anyPainted(pixels, [3, 4, 5], [17, 18])).toBe(true);
       expect(anyPainted(pixels, [7, 8, 9], [17, 18])).toBe(true);
+    }
+  });
+
+  it("hangs both arms from the shoulders in idle and walk frames", () => {
+    const idleAndWalk = FRAMES_LIST.filter(({ pose }) => pose === "stand" || pose === "walk");
+    for (const { pose, frame } of idleAndWalk) {
+      const pixels = agentPixels(LOOK, pose, frame, false);
+      for (const cols of [
+        [1, 2],
+        [10, 11],
+      ]) {
+        expect(anyPainted(pixels, cols, [13, 14, 15]), `${pose}#${frame} arm`).toBe(true);
+        expect(lowestPainted(pixels, cols), `${pose}#${frame} hand`).toBeGreaterThan(12);
+      }
     }
   });
 

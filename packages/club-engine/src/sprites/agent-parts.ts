@@ -108,9 +108,9 @@ export function armCells(side: "left" | "right", style: ArmStyle): Cell[] {
   const outer = side === "left" ? 1 : 11;
   switch (style) {
     case "down":
-      return [...shoulder(side, outer), ...block(cols, 13, 14, "h")];
+      return [...shoulder(side, outer), ...block(cols, 13, 14, "b"), ...onRow(cols, 15, "h")];
     case "hip":
-      return [...shoulder(side, outer), ...onRow(cols, 13, "h")];
+      return [...shoulder(side, outer), ...onRow(cols, 13, "b"), ...onRow(cols, 14, "h")];
     case "knee":
       return [...shoulder(side, outer), ...block(cols, 13, 15, "b"), ...onRow(cols, 16, "h")];
     case "up":
