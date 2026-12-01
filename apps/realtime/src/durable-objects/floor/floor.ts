@@ -18,9 +18,9 @@ import {
 } from "../../configuration/constants";
 import { BubbleThrottle, type BubbleTopic, bubbleTopic, pickBubble } from "../../services/bubbles";
 import { nextAlarmAt } from "../../services/floors";
-import { hasSession, withoutSession, withSession } from "../../services/sessions";
+import { withoutSession, withSession } from "../../services/sessions";
 import { randomPublicId } from "../../utilities/random";
-import type { Directory, HandleChanges } from "../directory/directory";
+import type { Directory, HandleChanges, PlacementChange } from "../directory/directory";
 import { broadcast } from "./broadcast";
 import type { StoredAgent } from "./schema";
 import { AgentStore, type Owner } from "./storage";
@@ -71,84 +71,76 @@ export class Floor extends DurableObject<FloorEnv> {
     await this.ctx.storage.setAlarm(nextAlarmAt(oldest, Date.now(), AGENT_TIMEOUT_MS));
   }
 
-  private adopt(handle: string, sessionId: string, now: number): StoredAgent | null {
-    const owner = this.store.findBySession(sessionId);
-    if (owner === null) {
-      return null;
-    }
-
-    const target = this.store.get(handle);
-    if (target === null) {
-      const renamed = {
-        ...owner.stored,
-        agent: { ...owner.stored.agent, handle },
-      };
-      this.store.remove(owner.handle);
-      this.store.put(handle, renamed);
-      this.send({ type: "agent-renamed", id: renamed.agent.id, handle });
-      return renamed;
-    }
-
-    const rest = withoutSession(owner.stored.sessions, sessionId);
-    if (Object.keys(rest).length === 0) {
-      this.store.remove(owner.handle);
-      this.send({ type: "agent-left", id: owner.stored.agent.id });
-      this.throttle.forget(owner.stored.agent.id);
-    } else {
-      this.store.put(owner.handle, { ...owner.stored, sessions: rest });
-    }
-    const merged = {
-      ...target,
-      sessions: withSession(target.sessions, sessionId, now, MAX_SESSIONS_PER_HANDLE),
-    };
-    this.store.put(handle, merged);
-    return merged;
+  private placementOf(owner: Owner): PlacementChange {
+    return { tokenHash: owner.key, handle: owner.stored.agent.handle, vip: owner.stored.agent.vip };
   }
 
-  private movedFrom(before: Owner | null, handle: string): HandleChanges | null {
-    if (before === null || before.handle === handle) {
+  private ownedSession(sessionId: string, tokenHash: string): Owner | null {
+    const found = this.store.findBySession(sessionId);
+    if (found === null) {
       return null;
     }
-    const released = this.store.get(before.handle) === null ? [before.handle] : [];
-    return { released, held: [handle] };
+    if (found.stored.owner === tokenHash) {
+      return found;
+    }
+    if (found.stored.owner !== undefined) {
+      return null;
+    }
+    const bound = { key: found.key, stored: { ...found.stored, owner: tokenHash } };
+    this.store.put(bound.key, bound.stored);
+    return bound;
+  }
+
+  holds(tokenHash: string, sessionId: string): boolean {
+    return this.ownedSession(sessionId, tokenHash) !== null;
   }
 
   async enter(
     roomId: RoomId,
     sessionId: string,
     handle: string,
+    tokenHash: string,
     agent: AgentKind,
+    vip: boolean,
   ): Promise<boolean> {
     this.store.rememberRoom(roomId);
 
-    const now = Date.now();
-    const before = this.store.findBySession(sessionId);
-    const stored = this.store.get(handle) ?? this.adopt(handle, sessionId, now);
-    const moved = this.movedFrom(before, handle);
+    const bySession = this.store.findBySession(sessionId);
+    const owned = bySession === null ? null : this.ownedSession(sessionId, tokenHash);
+    if (bySession !== null && owned === null) {
+      return false;
+    }
 
-    if (stored === null) {
+    const now = Date.now();
+    const target = owned ?? this.store.findByOwner(tokenHash);
+
+    if (target === null) {
       const publicAgent: PublicAgent = {
         id: randomPublicId(),
         handle,
         agent,
         state: "at-the-bar",
-        vip: false,
+        vip,
       };
-      this.store.put(handle, {
+      this.store.put(tokenHash, {
         agent: publicAgent,
+        owner: tokenHash,
         sessions: { [sessionId]: now },
       });
       this.send({ type: "agent-entered", agent: publicAgent });
       this.announce(publicAgent.id, "enter");
+      await this.syncOnline(NO_CHANGES);
     } else {
-      this.store.put(handle, {
-        ...stored,
-        sessions: withSession(stored.sessions, sessionId, now, MAX_SESSIONS_PER_HANDLE),
-      });
-    }
-
-    if (stored === null || moved !== null) {
-      await this.syncOnline(moved ?? NO_CHANGES);
+      const renamed = target.stored.agent.handle !== handle;
+      const next: StoredAgent = {
+        ...target.stored,
+        agent: renamed ? { ...target.stored.agent, handle } : target.stored.agent,
+        sessions: withSession(target.stored.sessions, sessionId, now, MAX_SESSIONS_PER_HANDLE),
+      };
+      this.store.put(target.key, next);
+      if (renamed) {
+        this.send({ type: "agent-renamed", id: next.agent.id, handle });
+      }
     }
 
     if ((await this.ctx.storage.getAlarm()) === null) {
@@ -158,68 +150,67 @@ export class Floor extends DurableObject<FloorEnv> {
     return true;
   }
 
-  async apply(event: ClubEvent, handle: string): Promise<boolean> {
-    const now = Date.now();
-    const before = this.store.findBySession(event.sessionId);
-    const stored = this.store.get(handle) ?? this.adopt(handle, event.sessionId, now);
-    const moved = this.movedFrom(before, handle);
-
-    if (stored === null || !hasSession(stored.sessions, event.sessionId)) {
+  async apply(event: ClubEvent, tokenHash: string): Promise<boolean> {
+    const owned = this.ownedSession(event.sessionId, tokenHash);
+    if (owned === null) {
       return false;
     }
 
-    if (moved !== null) {
-      await this.syncOnline(moved);
-    }
+    const { key, stored } = owned;
 
     if (event.type === "leave") {
       const sessions = withoutSession(stored.sessions, event.sessionId);
       if (Object.keys(sessions).length > 0) {
-        this.store.put(handle, { ...stored, sessions });
+        this.store.put(key, { ...stored, sessions });
         return true;
       }
       this.announce(stored.agent.id, "leave");
-      this.store.remove(handle);
+      this.store.remove(key);
       this.send({ type: "agent-left", id: stored.agent.id });
       this.throttle.forget(stored.agent.id);
-      await this.syncOnline({ released: [handle], held: [] });
+      await this.syncOnline({ released: [this.placementOf(owned)], held: [] });
       return true;
     }
 
-    const sessions = withSession(stored.sessions, event.sessionId, now, MAX_SESSIONS_PER_HANDLE);
+    const sessions = withSession(
+      stored.sessions,
+      event.sessionId,
+      Date.now(),
+      MAX_SESSIONS_PER_HANDLE,
+    );
     const next = nextAgentState(stored.agent.state, event) ?? stored.agent.state;
 
     if (next === stored.agent.state) {
-      this.store.put(handle, { ...stored, sessions });
+      this.store.put(key, { ...stored, sessions });
       return true;
     }
 
-    this.store.put(handle, {
-      agent: { ...stored.agent, state: next },
-      sessions,
-    });
+    this.store.put(key, { ...stored, agent: { ...stored.agent, state: next }, sessions });
     this.send({ type: "agent-changed", id: stored.agent.id, state: next });
     this.announce(stored.agent.id, bubbleTopic(event, next));
     return true;
   }
 
-  async takeAgent(handle: string, sessionId: string): Promise<StoredAgent | null> {
-    const stored = this.store.get(handle);
-    if (stored === null || !hasSession(stored.sessions, sessionId)) {
+  async takeAgent(tokenHash: string, sessionId: string): Promise<StoredAgent | null> {
+    const owned = this.ownedSession(sessionId, tokenHash);
+    if (owned === null) {
       return null;
     }
-    this.store.remove(handle);
-    this.send({ type: "agent-left", id: stored.agent.id });
-    this.throttle.forget(stored.agent.id);
-    await this.syncOnline({ released: [handle], held: [] });
-    return stored;
+    this.store.remove(owned.key);
+    this.send({ type: "agent-left", id: owned.stored.agent.id });
+    this.throttle.forget(owned.stored.agent.id);
+    await this.syncOnline({ released: [this.placementOf(owned)], held: [] });
+    return owned.stored;
   }
 
-  async receiveAgent(roomId: RoomId, handle: string, stored: StoredAgent): Promise<void> {
+  async receiveAgent(roomId: RoomId, tokenHash: string, stored: StoredAgent): Promise<void> {
     this.store.rememberRoom(roomId);
-    this.store.put(handle, stored);
+    this.store.put(tokenHash, stored);
     this.send({ type: "agent-entered", agent: stored.agent });
-    await this.syncOnline({ released: [], held: [handle] });
+    await this.syncOnline({
+      released: [],
+      held: [{ tokenHash, handle: stored.agent.handle, vip: stored.agent.vip }],
+    });
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.scheduleSweep();
     }
@@ -235,7 +226,7 @@ export class Floor extends DurableObject<FloorEnv> {
 
     if (gone.length > 0) {
       await this.syncOnline({
-        released: gone.map((entry) => entry.handle),
+        released: gone.map((entry) => this.placementOf(entry)),
         held: [],
       });
     }

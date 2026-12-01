@@ -34,6 +34,11 @@
       "name": "LIVE_LIMITER",
       "namespace_id": "1003",
       "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "VIP_LIMITER",
+      "namespace_id": "1004",
+      "simple": { "limit": 20, "period": 60 }
     }
   ]
 }

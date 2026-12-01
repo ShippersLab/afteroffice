@@ -1,4 +1,10 @@
-import { type FloorSummary, floorRoomId, MIN_VISIBLE_FLOORS } from "@afteroffice/core";
+import {
+  type FloorSummary,
+  floorNumber,
+  floorRoomId,
+  MIN_VISIBLE_FLOORS,
+  type RoomId,
+} from "@afteroffice/core";
 import { MIN_ALARM_DELAY_MS } from "../configuration/constants";
 
 export type FloorCount = { floor: number; count: number };
@@ -54,4 +60,31 @@ export function floorSummaries(floors: readonly FloorCount[], capacity: number):
       online,
       capacity,
     }));
+}
+
+export function pickVipFloor(
+  floors: readonly FloorCount[],
+  vipCounts: ReadonlyMap<number, number>,
+  capacity: number,
+  vipCapacity: number,
+): number {
+  const counts = new Map(floors.map((entry) => [entry.floor, entry.count]));
+  let floor = 1;
+  while ((counts.get(floor) ?? 0) >= capacity || (vipCounts.get(floor) ?? 0) >= vipCapacity) {
+    floor += 1;
+  }
+  return floor;
+}
+
+export function countVipsByFloor(
+  placements: readonly { roomId: RoomId; vip: boolean }[],
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const placement of placements) {
+    if (placement.vip) {
+      const floor = floorNumber(placement.roomId);
+      counts.set(floor, (counts.get(floor) ?? 0) + 1);
+    }
+  }
+  return counts;
 }

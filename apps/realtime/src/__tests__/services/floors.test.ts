@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   busiestFloor,
+  countVipsByFloor,
   floorSummaries,
   hasCapacity,
   nextAlarmAt,
   pickFloor,
+  pickVipFloor,
 } from "../../services/floors";
 
 describe("pickFloor", () => {
@@ -97,5 +99,41 @@ describe("floorSummaries", () => {
       ["floor-2", 80],
       ["floor-3", 7],
     ]);
+  });
+});
+
+describe("pickVipFloor", () => {
+  it("skips floors whose VIP spots are full", () => {
+    const floors = [
+      { floor: 1, count: 10 },
+      { floor: 2, count: 3 },
+    ];
+    expect(pickVipFloor(floors, new Map([[1, 10]]), 80, 10)).toBe(2);
+  });
+
+  it("skips floors that are full of agents", () => {
+    expect(pickVipFloor([{ floor: 1, count: 80 }], new Map(), 80, 10)).toBe(2);
+  });
+
+  it("opens the next floor when every VIP area is full", () => {
+    const floors = [{ floor: 1, count: 12 }];
+    expect(pickVipFloor(floors, new Map([[1, 10]]), 80, 10)).toBe(2);
+  });
+});
+
+describe("countVipsByFloor", () => {
+  it("counts only VIP placements per floor", () => {
+    const counts = countVipsByFloor([
+      { roomId: "floor-1", vip: true },
+      { roomId: "floor-1", vip: false },
+      { roomId: "floor-2", vip: true },
+      { roomId: "floor-2", vip: true },
+    ]);
+    expect(counts).toEqual(
+      new Map([
+        [1, 1],
+        [2, 2],
+      ]),
+    );
   });
 });

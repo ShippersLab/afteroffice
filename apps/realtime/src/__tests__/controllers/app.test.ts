@@ -20,7 +20,9 @@ function makeEnv(limit = true) {
     LIVE_LIMITER: limiter,
     DIRECTORY: {
       getByName: () => ({
-        assign: () => "floor-1",
+        assign: () => ({ roomId: "floor-1", vip: false }),
+        claimSession: () => true,
+        releaseSession: () => undefined,
         roomOf: () => null,
         stats: () => ({ online: 2, floors: 1 }),
       }),
@@ -64,6 +66,13 @@ describe("app", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
   });
 
+  it("sends HSTS on every response", async () => {
+    const response = await app.request("/v1/stats", {}, makeEnv().env, executionCtx as never);
+    expect(response.headers.get("strict-transport-security")).toBe(
+      "max-age=31536000; includeSubDomains",
+    );
+  });
+
   it("returns 404 json for unknown routes", async () => {
     const response = await app.request("/nope", {}, makeEnv().env, executionCtx as never);
     expect(response.status).toBe(404);
@@ -97,7 +106,14 @@ describe("app", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ roomId: "floor-1", vip: false });
-    expect(enter).toHaveBeenCalledWith("floor-1", SESSION, "sleepy-otter-42", "opencode");
+    expect(enter).toHaveBeenCalledWith(
+      "floor-1",
+      SESSION,
+      "sleepy-otter-42",
+      expect.any(String),
+      "opencode",
+      false,
+    );
   });
 
   it("returns 204 for other events and 409 for unknown sessions", async () => {

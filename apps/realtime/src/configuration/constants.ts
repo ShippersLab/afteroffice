@@ -23,3 +23,7 @@ export const BUBBLE_FLOOR_GAP_MS = 3_000;
 export const BUBBLE_AGENT_GAP_MS = 20_000;
 
 export const BUBBLE_AGENT_GAP_SPREAD_MS = 40_000;
+
+export const VIP_MAX_FAILED_ATTEMPTS = 10;
+
+export const VIP_ATTEMPT_WINDOW_MS = 900_000;

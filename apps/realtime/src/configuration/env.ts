@@ -9,9 +9,11 @@ export type Env = {
   JOIN_LIMITER: RateLimit;
   EVENTS_LIMITER: RateLimit;
   LIVE_LIMITER: RateLimit;
+  VIP_LIMITER: RateLimit;
+  VIP_INVITE_HASH?: string;
 };
 
-export type LimiterName = "JOIN_LIMITER" | "EVENTS_LIMITER" | "LIVE_LIMITER";
+export type LimiterName = "JOIN_LIMITER" | "EVENTS_LIMITER" | "LIVE_LIMITER" | "VIP_LIMITER";
 
 export type Variables = {
   getDatabase: () => Database;

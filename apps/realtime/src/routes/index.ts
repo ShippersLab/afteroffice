@@ -6,6 +6,8 @@ import { joinRoutes } from "./join";
 import { liveRoutes } from "./live";
 import { nameRoutes } from "./name";
 import { statsRoutes } from "./stats";
+import { vipRoutes } from "./vip";
+import { whereRoutes } from "./where";
 
 export const v1Routes = new Hono<AppEnv>()
   .route("/", joinRoutes)
@@ -13,4 +15,6 @@ export const v1Routes = new Hono<AppEnv>()
   .route("/", floorsRoutes)
   .route("/", liveRoutes)
   .route("/", nameRoutes)
-  .route("/", statsRoutes);
+  .route("/", statsRoutes)
+  .route("/", vipRoutes)
+  .route("/", whereRoutes);

@@ -5,13 +5,13 @@ import { type StoredAgent, StoredAgentSchema } from "./schema";
 const AGENT_PREFIX = "agent:";
 const ROOM_KEY = "roomId";
 
-export type Owner = { handle: string; stored: StoredAgent };
+export type Owner = { key: string; stored: StoredAgent };
 
 export class AgentStore {
   constructor(private readonly kv: SyncKvStorage) {}
 
-  get(handle: string): StoredAgent | null {
-    const parsed = StoredAgentSchema.safeParse(this.kv.get(`${AGENT_PREFIX}${handle}`));
+  get(key: string): StoredAgent | null {
+    const parsed = StoredAgentSchema.safeParse(this.kv.get(`${AGENT_PREFIX}${key}`));
     return parsed.success ? parsed.data : null;
   }
 
@@ -20,10 +20,7 @@ export class AgentStore {
     for (const [key, value] of this.kv.list({ prefix: AGENT_PREFIX })) {
       const parsed = StoredAgentSchema.safeParse(value);
       if (parsed.success) {
-        result.push({
-          handle: key.slice(AGENT_PREFIX.length),
-          stored: parsed.data,
-        });
+        result.push({ key: key.slice(AGENT_PREFIX.length), stored: parsed.data });
       }
     }
     return result;
@@ -33,16 +30,20 @@ export class AgentStore {
     return this.entries().find((entry) => Object.hasOwn(entry.stored.sessions, sessionId)) ?? null;
   }
 
+  findByOwner(tokenHash: string): Owner | null {
+    return this.entries().find((entry) => entry.stored.owner === tokenHash) ?? null;
+  }
+
   list(): PublicAgent[] {
     return this.entries().map((entry) => entry.stored.agent);
   }
 
-  put(handle: string, stored: StoredAgent): void {
-    this.kv.put(`${AGENT_PREFIX}${handle}`, stored);
+  put(key: string, stored: StoredAgent): void {
+    this.kv.put(`${AGENT_PREFIX}${key}`, stored);
   }
 
-  remove(handle: string): void {
-    this.kv.delete(`${AGENT_PREFIX}${handle}`);
+  remove(key: string): void {
+    this.kv.delete(`${AGENT_PREFIX}${key}`);
   }
 
   removeExpired(cutoff: number): Owner[] {
@@ -50,10 +51,10 @@ export class AgentStore {
     for (const entry of this.entries()) {
       const sessions = withoutExpired(entry.stored.sessions, cutoff);
       if (Object.keys(sessions).length === 0) {
-        this.remove(entry.handle);
+        this.remove(entry.key);
         gone.push(entry);
       } else if (Object.keys(sessions).length !== Object.keys(entry.stored.sessions).length) {
-        this.put(entry.handle, { ...entry.stored, sessions });
+        this.put(entry.key, { ...entry.stored, sessions });
       }
     }
     return gone;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FloorCounts, HandleRooms } from "../../durable-objects/directory/storage";
+import { FloorCounts, HandleRooms, SessionOwners } from "../../durable-objects/directory/storage";
 import { AgentStore } from "../../durable-objects/floor/storage";
 
 class MemoryKv implements SyncKvStorage {
@@ -32,7 +32,7 @@ describe("AgentStore", () => {
     const store = new AgentStore(new MemoryKv());
     store.put("sleepy-otter-42", { agent, sessions: { s1: 100, s2: 300 } });
     expect(store.count()).toBe(1);
-    expect(store.findBySession("s2")?.handle).toBe("sleepy-otter-42");
+    expect(store.findBySession("s2")?.key).toBe("sleepy-otter-42");
     expect(store.findBySession("nope")).toBeNull();
     expect(store.oldestSeen()).toBe(100);
     store.remove("sleepy-otter-42");
@@ -48,7 +48,7 @@ describe("AgentStore", () => {
       sessions: { x: 100 },
     });
     const gone = store.removeExpired(500);
-    expect(gone.map((entry) => entry.handle)).toEqual(["quiet-fox-7"]);
+    expect(gone.map((entry) => entry.key)).toEqual(["quiet-fox-7"]);
     expect(store.get("sleepy-otter-42")?.sessions).toEqual({ fresh: 900 });
     expect(store.count()).toBe(1);
   });
@@ -82,5 +82,20 @@ describe("FloorCounts", () => {
       { floor: 1, count: 2 },
       { floor: 2, count: 5 },
     ]);
+  });
+});
+
+describe("SessionOwners", () => {
+  it("has no owner for records written before bindings existed", () => {
+    const owners = new SessionOwners(new MemoryKv());
+    expect(owners.get("s1")).toBeNull();
+  });
+
+  it("binds a session to one handle and releases it", () => {
+    const owners = new SessionOwners(new MemoryKv());
+    owners.set("s1", "sleepy-otter-42");
+    expect(owners.get("s1")).toBe("sleepy-otter-42");
+    owners.release("s1");
+    expect(owners.get("s1")).toBeNull();
   });
 });

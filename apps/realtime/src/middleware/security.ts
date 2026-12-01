@@ -3,7 +3,10 @@ import { createMiddleware } from "hono/factory";
 import { secureHeaders } from "hono/secure-headers";
 import type { AppEnv } from "../configuration/env";
 
-export const securityHeaders = secureHeaders({ referrerPolicy: "no-referrer" });
+export const securityHeaders = secureHeaders({
+  referrerPolicy: "no-referrer",
+  strictTransportSecurity: "max-age=31536000; includeSubDomains",
+});
 
 export const noStore = createMiddleware<AppEnv>(async (c, next) => {
   await next();
