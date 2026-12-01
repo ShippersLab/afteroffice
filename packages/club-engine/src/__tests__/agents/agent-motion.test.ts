@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  antennaBob,
   blinkOn,
   cheerFrame,
   cheerHop,
@@ -51,15 +50,14 @@ describe("agent motion", () => {
       expect(walkFrame(t, true)).toBe(0);
       expect(danceBounce(danceFrame(t, 250, true), true)).toBe(0);
       expect(blinkOn(t, 1, true)).toBe(false);
-      expect(antennaBob(t, true)).toBe(0);
     }
   });
 });
 
 describe("sip frames", () => {
-  it("cycles the cup through every sip frame", () => {
+  it("cycles the cup through both sip frames", () => {
     const seen = new Set(TIMES.map((t) => sipFrame(t, false)));
-    expect(seen).toEqual(new Set([0, 1, 2]));
+    expect(seen).toEqual(new Set([0, 1]));
   });
 
   it("cycles the cheer through two frames and holds under reduced motion", () => {

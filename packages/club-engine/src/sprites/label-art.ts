@@ -4,7 +4,7 @@ import { Pixels } from "./pixels";
 
 export const MAX_HANDLE_LENGTH = 32;
 export const MAX_BUBBLE_TEXT = 28;
-const VIP_TAG_W = 13;
+const BADGE_GAP = 2;
 
 function roundedBox(width: number, height: number, fill: number, border: number): Pixels {
   const pixels = new Pixels(width, height);
@@ -22,14 +22,14 @@ function roundedBox(width: number, height: number, fill: number, border: number)
 }
 
 export function labelPixels(handle: string, vip: boolean): Pixels {
-  const text = sanitizeText(handle, MAX_HANDLE_LENGTH);
-  const tagSpace = vip ? VIP_TAG_W + 2 : 0;
-  const pixels = roundedBox(textWidth(text) + 6 + tagSpace, GLYPH_H + 4, COLOR.ink, COLOR.line);
-  if (vip) {
-    pixels.fillRect(1, 1, VIP_TAG_W, GLYPH_H + 2, COLOR.amber);
-    drawText(pixels, "VIP", 2, 2, COLOR.ink);
+  const name = pillPixels(sanitizeText(handle, MAX_HANDLE_LENGTH), COLOR.ivory, COLOR.line);
+  if (!vip) {
+    return name;
   }
-  drawText(pixels, text, 3 + tagSpace, 2, COLOR.ivory);
+  const badge = pillPixels("VIP", COLOR.amber, COLOR.line);
+  const pixels = new Pixels(badge.width + BADGE_GAP + name.width, name.height);
+  pixels.blit(badge, 0, 0);
+  pixels.blit(name, badge.width + BADGE_GAP, 0);
   return pixels;
 }
 

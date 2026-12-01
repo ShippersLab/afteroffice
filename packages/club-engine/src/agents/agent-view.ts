@@ -19,9 +19,8 @@ import { cachedTexture, toTexture } from "../sprites/textures";
 import { bubbleAlpha } from "../state/bubble-queue";
 import { type AgentModel, isListed } from "../state/club-model";
 import type { MomentKind } from "../state/social";
-import { appearanceAt, appearanceFor, poseForState, seatOffset } from "./agent-appearance";
+import { appearanceFor, poseForState, seatOffset } from "./agent-appearance";
 import {
-  antennaBob,
   blinkOn,
   cheerFrame,
   cheerHop,
@@ -284,11 +283,14 @@ export class AgentView {
     const moment = walking ? null : agent.moment;
     const pose = bodyPose(agent, walking, moment);
     const frame = frameFor(pose, timeMs, this.beat, reducedMotion);
-    const blink = blinkOn(timeMs, this.parity, reducedMotion);
-    const look = appearanceAt(agent.id, timeMs, reducedMotion);
+    const blink = pose !== "sip" && blinkOn(timeMs, this.parity, reducedMotion);
+    const look = appearanceFor(agent.id);
     const breath =
-      !reducedMotion && !walking && pose !== "dance" ? Math.floor(timeMs / 1000) % 2 : 0;
-    const hop = moment && !reducedMotion ? momentHop(moment.kind, timeMs, this.parity) : 0;
+      !reducedMotion && !walking && pose !== "dance" && pose !== "sip"
+        ? Math.floor(timeMs / 1000) % 2
+        : 0;
+    const hop =
+      moment && !reducedMotion && pose !== "sip" ? momentHop(moment.kind, timeMs, this.parity) : 0;
     const tap =
       !reducedMotion && !walking && pose === "door" ? (Math.floor(timeMs / 350) % 2) * 2 : 0;
     const bounce =
@@ -306,7 +308,7 @@ export class AgentView {
         hop -
         tap -
         bounce;
-    this.updateAntenna(look, timeMs, reducedMotion);
+    this.updateAntenna(look);
     this.glow.tint = ACCENTS[look.accent % ACCENTS.length] ?? COLOR.magenta;
     this.facing = reducedMotion
       ? 1
@@ -332,9 +334,9 @@ export class AgentView {
     this.updateBadge(moment, feet.x, feet.y + lift, timeMs, reducedMotion);
   }
 
-  private updateAntenna(look: Look, timeMs: number, reducedMotion: boolean): void {
+  private updateAntenna(look: Look): void {
     const tipX = antennaTipX(this.antenna);
-    this.tip.position.set(tipX - ANTENNA_ORIGIN_X, ANTENNA_Y - antennaBob(timeMs, reducedMotion));
+    this.tip.position.set(tipX - ANTENNA_ORIGIN_X, ANTENNA_Y);
     this.tip.tint = ACCENTS[look.accent % ACCENTS.length] ?? COLOR.magenta;
   }
 

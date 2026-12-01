@@ -1,8 +1,19 @@
+import type { ClubLayout } from "../layouts/types";
 import { type Tile, tileKey } from "../mathematics/iso";
-import { findPath } from "../mathematics/pathing";
+import { findPath, type PathRules } from "../mathematics/pathing";
 import type { AgentModel, ClubModel } from "./club-model";
+import { isVipTile } from "./layout";
 import { rulesFor } from "./path-rules";
 import { pickTile, type ZoneId } from "./zones";
+
+export function roamRules(layout: ClubLayout): PathRules {
+  const base = rulesFor(layout, true);
+  return {
+    walkable: base.walkable,
+    canStep: (from, to) =>
+      base.canStep(from, to) && (isVipTile(layout, from) || !isVipTile(layout, to)),
+  };
+}
 
 export function takenTiles(model: ClubModel, exceptId: string): Set<string> {
   const taken = new Set<string>();
@@ -42,9 +53,13 @@ export function chooseTile(
   return tile;
 }
 
-export function walkTo(model: ClubModel, agent: AgentModel, target: Tile): boolean {
+export function walkTo(
+  model: ClubModel,
+  agent: AgentModel,
+  target: Tile,
+  rules: PathRules = rulesFor(model.layout, agent.vip),
+): boolean {
   const start = agent.path[0] ?? agent.tile;
-  const rules = rulesFor(model.layout, agent.vip);
   const taken = takenTiles(model, agent.id);
   const route = findPath(start, target, {
     walkable: (tile) => rules.walkable(tile) && !taken.has(tileKey(tile)),

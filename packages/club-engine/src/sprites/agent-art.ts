@@ -1,8 +1,7 @@
 import { faceCells } from "./agent-faces";
 import { accessoryCells, antennaCells, headCells, torsoCells } from "./agent-parts";
-import { headTilt, poseCells } from "./agent-poses";
+import { poseCells } from "./agent-poses";
 import { compileFigure, type FigureTones } from "./agent-shading";
-import type { Cell } from "./agent-types";
 import {
   ACCENTS,
   AGENT_W,
@@ -35,14 +34,10 @@ function figureTones(look: Look): FigureTones {
 export function agentPixels(look: Look, pose: AgentPose, frame: number, blink: boolean): Pixels {
   const closed = blink || pose === "sit";
   const accessory = pose === "dj" ? "headphones" : look.accessory;
-  const tilt = headTilt(pose, frame);
-  const head = [
+  const cells = [
     ...headCells(look.head),
     ...faceCells(look.face, closed),
     ...antennaCells(look.antenna),
-  ].map(([x, y, ch]): Cell => [x + tilt, y, ch]);
-  const cells = [
-    ...head,
     ...torsoCells(),
     ...poseCells(pose, frame, look.body),
     ...accessoryCells(accessory),

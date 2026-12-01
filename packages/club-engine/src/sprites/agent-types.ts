@@ -4,7 +4,7 @@ export const AGENT_W = 13;
 export const AGENT_H = 20;
 export const DANCE_FRAMES = 4;
 export const WALK_FRAMES = 4;
-export const SIP_FRAMES = 3;
+export const SIP_FRAMES = 2;
 export const CHEER_FRAMES = 2;
 
 export const AGENT_POSES = [

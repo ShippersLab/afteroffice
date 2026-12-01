@@ -13,7 +13,6 @@ const CHEER_STEP_MS = 400;
 const BLINK_PERIOD_MS = 3600;
 const BLINK_MS = 140;
 const BLINK_PHASE_MS = 900;
-const BOB_PERIOD_MS = 500;
 const BOUNCE_PX = 3;
 
 export function danceFrame(timeMs: number, beatMs: number, reducedMotion: boolean): number {
@@ -45,10 +44,6 @@ export function blinkOn(timeMs: number, parity: number, reducedMotion: boolean):
     return false;
   }
   return (timeMs + parity * BLINK_PHASE_MS) % BLINK_PERIOD_MS < BLINK_MS;
-}
-
-export function antennaBob(timeMs: number, reducedMotion: boolean): number {
-  return reducedMotion ? 0 : Math.floor(timeMs / BOB_PERIOD_MS) % 2;
 }
 
 const ACTIVITY_POSE: Readonly<Record<ActivityKind, AgentPose>> = {

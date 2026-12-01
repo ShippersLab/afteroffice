@@ -15,9 +15,6 @@ import {
 
 export type Appearance = Look;
 
-const SWAP_MIN_MS = 30_000;
-const SWAP_SPAN_MS = 60_000;
-
 function roll(id: string, salt: string, options: number): number {
   return hashString(`${id}:${salt}`) % options;
 }
@@ -33,28 +30,6 @@ export function appearanceFor(id: string): Appearance {
     frame: FRAMES[roll(id, "frame", FRAMES.length)] ?? "lilac",
     screen: SCREENS[roll(id, "screen", SCREENS.length)] ?? "ink",
   };
-}
-
-export function swapPeriodMs(id: string): number {
-  return SWAP_MIN_MS + roll(id, "period", SWAP_SPAN_MS + 1);
-}
-
-export function appearanceAt(id: string, timeMs: number, reducedMotion: boolean): Appearance {
-  const base = appearanceFor(id);
-  if (reducedMotion) {
-    return base;
-  }
-  const bucket = Math.floor(timeMs / swapPeriodMs(id));
-  const choice = hashString(`${id}:${bucket}`);
-  if (choice % 3 === 1) {
-    const accessory = ACCESSORIES[(choice >>> 2) % ACCESSORIES.length] ?? "none";
-    return { ...base, accessory };
-  }
-  if (choice % 3 === 2) {
-    const step = 1 + ((choice >>> 2) % (ACCENTS.length - 1));
-    return { ...base, accent: (base.accent + step) % ACCENTS.length };
-  }
-  return base;
 }
 
 export function poseForState(state: AgentState): AgentPose {

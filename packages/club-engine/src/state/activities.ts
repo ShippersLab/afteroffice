@@ -1,9 +1,12 @@
 import type { ClubLayout } from "../layouts/types";
 import { sameTile, type Tile, tileKey } from "../mathematics/iso";
+import type { PathRules } from "../mathematics/pathing";
 import type { Rng } from "../mathematics/rng";
 import { activitySpots } from "./activity-spots";
 import type { AgentModel, ClubModel } from "./club-model";
-import { chooseTile, takenTiles, walkTo, walkToZone } from "./routing";
+import { isVipTile } from "./layout";
+import { rulesFor } from "./path-rules";
+import { chooseTile, roamRules, takenTiles, walkTo, walkToZone } from "./routing";
 import { canWander } from "./zones";
 
 export type ActivityKind = "pool" | "seat" | "vip-seat" | "drink" | "toast" | "dance";
@@ -17,9 +20,19 @@ export type Activity = {
 export const WANDER_MIN_MS = 3000;
 export const WANDER_MAX_MS = 8000;
 export const TOAST_MS = 2400;
+export const ROAM_MIN_MS = 120_000;
+export const ROAM_MAX_MS = 300_000;
 const POOL_ODDS = 0.25;
 
 type TimedKind = Exclude<ActivityKind, "toast">;
+
+type Roam = { until: number | null; span: number };
+
+const roams = new WeakMap<AgentModel, Roam>();
+
+const ROAM_SPOTS = ["dance", "drink", "pool", "seat"] as const;
+type RoamSpot = (typeof ROAM_SPOTS)[number];
+const ROAM_CHOICES: readonly (RoamSpot | "door")[] = [...ROAM_SPOTS, "door"];
 
 const DURATION_MS: Readonly<Record<TimedKind, readonly [number, number]>> = {
   pool: [30_000, 90_000],
@@ -70,13 +83,67 @@ export function planActivity(
   }
 }
 
+function isRoaming(model: ClubModel, agent: AgentModel): boolean {
+  const roam = roams.get(agent);
+  if (!roam) {
+    return false;
+  }
+  if (roam.until === null && !isVipTile(model.layout, agent.tile)) {
+    roam.until = model.time + roam.span;
+  }
+  if (roam.until === null || model.time < roam.until) {
+    return true;
+  }
+  roams.delete(agent);
+  return false;
+}
+
+function roamEnded(model: ClubModel, agent: AgentModel): boolean {
+  return roams.has(agent) && !isRoaming(model, agent);
+}
+
+function movementRules(model: ClubModel, agent: AgentModel): PathRules {
+  return isRoaming(model, agent) ? roamRules(model.layout) : rulesFor(model.layout, agent.vip);
+}
+
 function beginActivity(model: ClubModel, agent: AgentModel, activity: Activity): boolean {
   agent.activity = activity;
-  if (walkTo(model, agent, activity.tile)) {
+  if (walkTo(model, agent, activity.tile, movementRules(model, agent))) {
     return true;
   }
   agent.activity = null;
   return false;
+}
+
+function roamSpots(layout: ClubLayout, spot: RoamSpot): readonly Tile[] {
+  switch (spot) {
+    case "dance":
+      return layout.zoneTiles.dance;
+    case "drink":
+      return layout.zoneTiles.bar;
+    case "pool":
+      return activitySpots(layout).pool;
+    case "seat":
+      return layout.zoneTiles.sofa;
+  }
+}
+
+function roamTo(model: ClubModel, agent: AgentModel): void {
+  const { layout } = model;
+  const { rng } = agent;
+  const taken = takenTiles(model, agent.id);
+  const choice = rng.pick(ROAM_CHOICES) ?? "dance";
+  if (choice === "door") {
+    const tile = freeTile(layout.zoneTiles.door, taken, rng);
+    if (tile) {
+      walkTo(model, agent, tile, roamRules(layout));
+    }
+    return;
+  }
+  const activity = plannedFor(choice, freeTile(roamSpots(layout, choice), taken, rng), rng);
+  if (activity) {
+    beginActivity(model, agent, activity);
+  }
 }
 
 function getUp(model: ClubModel, agent: AgentModel, from: Tile): void {
@@ -97,7 +164,28 @@ function afterActivity(model: ClubModel, agent: AgentModel, finished: Activity):
       return;
     }
   }
+  if (finished.kind === "vip-seat") {
+    roams.set(agent, { until: null, span: agent.rng.range(ROAM_MIN_MS, ROAM_MAX_MS) });
+  }
+  if (isRoaming(model, agent)) {
+    roamTo(model, agent);
+    return;
+  }
   getUp(model, agent, finished.tile);
+}
+
+function nextMove(model: ClubModel, agent: AgentModel): void {
+  if (isRoaming(model, agent)) {
+    roamTo(model, agent);
+    return;
+  }
+  const planned = planActivity(model.layout, agent, takenTiles(model, agent.id));
+  if (planned && beginActivity(model, agent, planned)) {
+    return;
+  }
+  if (canWander(model.layout, agent.zone)) {
+    walkToZone(model, agent, agent.zone);
+  }
 }
 
 function finish(model: ClubModel, agent: AgentModel): void {
@@ -110,6 +198,11 @@ function finish(model: ClubModel, agent: AgentModel): void {
 }
 
 export function tickActivity(model: ClubModel, agent: AgentModel, dt: number): void {
+  if (roamEnded(model, agent)) {
+    agent.activity = null;
+    nextMove(model, agent);
+    return;
+  }
   if (agent.activity) {
     if (sameTile(agent.activity.tile, agent.tile)) {
       agent.activity.ttl -= dt;
@@ -127,11 +220,5 @@ export function tickActivity(model: ClubModel, agent: AgentModel, dt: number): v
   if (agent.moment) {
     return;
   }
-  const planned = planActivity(model.layout, agent, takenTiles(model, agent.id));
-  if (planned && beginActivity(model, agent, planned)) {
-    return;
-  }
-  if (canWander(model.layout, agent.zone)) {
-    walkToZone(model, agent, agent.zone);
-  }
+  nextMove(model, agent);
 }

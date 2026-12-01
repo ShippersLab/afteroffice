@@ -45,7 +45,6 @@ const FIGURES: Readonly<Record<AgentPose, readonly Figure[]>> = {
   sip: [
     { left: "down", right: "cupLow", legs: [REST, REST] },
     { left: "down", right: "cupHigh", legs: [REST, REST] },
-    { left: "down", right: "cupHigh", legs: [REST, REST] },
   ],
   cheer: [
     { left: "up", right: "up", legs: [REST, REST] },
@@ -97,8 +96,4 @@ export function poseCells(pose: AgentPose, frame: number, body: BodyStyle): Cell
     ...armCells("right", figure.right),
     ...(figure.notes ? NOTES : []),
   ];
-}
-
-export function headTilt(pose: AgentPose, frame: number): number {
-  return pose === "sip" && frame === 2 ? 1 : 0;
 }

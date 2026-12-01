@@ -2,8 +2,9 @@ import type { AgentState, LiveMessage, PublicAgent } from "@afteroffice/core";
 import { describe, expect, it } from "vitest";
 import { LAYOUT_LIST, MAIN_LAYOUT } from "../../layouts/catalog";
 import type { ClubLayout } from "../../layouts/types";
-import { type Tile, tileKey } from "../../mathematics/iso";
+import { sameTile, type Tile, tileKey } from "../../mathematics/iso";
 import { findPath } from "../../mathematics/pathing";
+import { ROAM_MAX_MS } from "../../state/activities";
 import { activitySpots } from "../../state/activity-spots";
 import {
   type AgentModel,
@@ -117,7 +118,7 @@ describe("activities", () => {
     expect(clashes).toEqual([]);
   });
 
-  it("keeps VIP agents inside the VIP area and never lets others in", () => {
+  it("keeps non-VIP agents out of the VIP area", () => {
     const model = build([
       ...ids(4, "v").map((id) => ({ id, state: "dancing" as const, vip: true })),
       ...ids(8, "n").map((id) => ({ id, state: "dancing" as const })),
@@ -130,11 +131,11 @@ describe("activities", () => {
         const tiles = [agent.tile, ...agent.path, agent.activity?.tile].filter(
           (tile): tile is Tile => tile !== undefined,
         );
-        for (const tile of tiles) {
-          const inside = vip.has(tileKey(tile));
-          const allowed = agent.vip && !agent.leaving ? inside : !inside;
-          if (!allowed) {
-            strays.push(`${agent.id}:${tileKey(tile)}`);
+        if (!agent.vip) {
+          for (const tile of tiles) {
+            if (vip.has(tileKey(tile))) {
+              strays.push(`${agent.id}:${tileKey(tile)}`);
+            }
           }
         }
         if (agent.vip && agent.activity) {
@@ -145,6 +146,56 @@ describe("activities", () => {
     expect(strays).toEqual([]);
     expect(seated.size).toBeGreaterThan(0);
   });
+
+  for (const layout of LAYOUT_LIST) {
+    it(`sends a VIP agent to roam outside the VIP area for 2 to 5 minutes on ${layout.id}`, () => {
+      const id = "vipguest0001";
+      const model = build([{ id, state: "dancing", vip: true }], layout);
+      const vip = zoneTileKeys(layout, "vip");
+      const inside = (tile: Tile): boolean => vip.has(tileKey(tile));
+      let seatedAt: number | null = null;
+      let exitedAt: number | null = null;
+      let returnedAt: number | null = null;
+      const strays: string[] = [];
+      run(model, 900_000, 200, (current) => {
+        const guest = current.agents.get(id);
+        if (!guest) {
+          return;
+        }
+        const sitting =
+          guest.activity?.kind === "vip-seat" && sameTile(guest.activity.tile, guest.tile);
+        if (seatedAt === null && sitting) {
+          seatedAt = current.time;
+        }
+        if (seatedAt !== null && exitedAt === null && !inside(guest.tile)) {
+          exitedAt = current.time;
+        }
+        if (exitedAt !== null && returnedAt === null && inside(guest.tile)) {
+          returnedAt = current.time;
+        }
+        if (exitedAt !== null && returnedAt === null) {
+          const roaming = guest.activity !== null && guest.activity.kind !== "vip-seat";
+          const tiles = roaming
+            ? [guest.tile, ...guest.path, guest.activity?.tile].filter(
+                (tile): tile is Tile => tile !== undefined,
+              )
+            : [guest.tile];
+          for (const tile of tiles) {
+            if (inside(tile)) {
+              strays.push(`${guest.id}:${tileKey(tile)}`);
+            }
+          }
+        }
+      });
+      expect(seatedAt).not.toBeNull();
+      expect(exitedAt).not.toBeNull();
+      expect(returnedAt).not.toBeNull();
+      expect(strays).toEqual([]);
+      const outside = (returnedAt ?? 0) - (exitedAt ?? 0);
+      expect(outside).toBeGreaterThanOrEqual(120_000);
+      expect(outside).toBeLessThanOrEqual(ROAM_MAX_MS + 60_000);
+    });
+  }
 
   it("walks a drinker to the bar, toasts, then dances", () => {
     const model = build([{ id: "drinker0001", state: "at-the-bar" }]);

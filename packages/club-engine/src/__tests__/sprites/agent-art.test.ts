@@ -6,6 +6,7 @@ import {
   AGENT_H,
   AGENT_POSES,
   AGENT_W,
+  type AgentPose,
   ANTENNAS,
   BODY_STYLES,
   FACES,
@@ -93,6 +94,17 @@ function lowestPainted(pixels: Pixels, xs: readonly number[]): number {
   return lowest;
 }
 
+function headRows(pose: AgentPose, frame: number): number[] {
+  const pixels = agentPixels(LOOK, pose, frame, false);
+  const rows: number[] = [];
+  for (let y = 0; y < 12; y += 1) {
+    for (let x = 0; x <= 9; x += 1) {
+      rows.push(pixels.getColor(x, y) ?? -1);
+    }
+  }
+  return rows;
+}
+
 function signature(pixels: Pixels): string {
   return pixels.data.join(",");
 }
@@ -176,11 +188,14 @@ describe("agent art", () => {
     expect(pixels.getColor(2, 6)).not.toBeNull();
   });
 
-  it("tilts the head on the last sip frame", () => {
-    const upright = agentPixels(LOOK, "sip", 1, false);
-    const tilted = agentPixels(LOOK, "sip", 2, false);
-    expect(signature(upright)).not.toBe(signature(tilted));
-    expect(tilted.getColor(5, 5)).toBe(COLOR.ivory);
+  it("keeps the head still while idle, at the bar and on the sofa", () => {
+    const idle = headRows("stand", 0);
+    for (let frame = 0; frame < frameCount("sip"); frame += 1) {
+      expect(headRows("sip", frame)).toEqual(idle);
+    }
+    const sofa = headRows("sit", 0);
+    expect(headRows("sit", 0)).toEqual(sofa);
+    expect(sofa).not.toEqual(idle);
   });
 
   it("keeps seeded looks stable across calls", () => {
