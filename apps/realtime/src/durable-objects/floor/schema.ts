@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const StoredAgentSchema = z.object({
   agent: PublicAgentSchema,
-  lastSeen: z.number(),
+  sessions: z.record(z.string(), z.number()),
 });
 
 export type StoredAgent = z.infer<typeof StoredAgentSchema>;

@@ -10,4 +10,7 @@ export const noStore = createMiddleware<AppEnv>(async (c, next) => {
   c.res.headers.set("cache-control", "no-store");
 });
 
-export const publicCors = cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] });
+export const publicCors = cors({
+  origin: "*",
+  allowMethods: ["GET", "OPTIONS"],
+});

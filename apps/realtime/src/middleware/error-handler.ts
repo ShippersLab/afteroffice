@@ -7,6 +7,7 @@ export const onError: ErrorHandler<AppEnv> = (error, c) => {
   if (error instanceof HTTPException && error.status < 500) {
     return errorResponse(c, 400, "invalid_request");
   }
+
   return errorResponse(c, 500, "internal_error");
 };
 

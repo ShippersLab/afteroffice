@@ -1,4 +1,4 @@
-import { floorNumber, type RoomId } from "@afteroffice/core";
+import { floorNumber, type RoomId, RoomIdSchema } from "@afteroffice/core";
 import { z } from "zod";
 import type { FloorCount } from "../../services/floors";
 
@@ -14,7 +14,10 @@ export class FloorCounts {
     for (const [key, value] of this.kv.list({ prefix: FLOOR_PREFIX })) {
       const count = CountSchema.safeParse(value);
       if (count.success) {
-        result.push({ floor: Number(key.slice(FLOOR_PREFIX.length)), count: count.data });
+        result.push({
+          floor: Number(key.slice(FLOOR_PREFIX.length)),
+          count: count.data,
+        });
       }
     }
     return result;
@@ -31,5 +34,24 @@ export class FloorCounts {
 
   setForRoom(roomId: RoomId, count: number): void {
     this.set(floorNumber(roomId), count);
+  }
+}
+
+const HANDLE_PREFIX = "handle:";
+
+export class HandleRooms {
+  constructor(private readonly kv: SyncKvStorage) {}
+
+  get(handle: string): RoomId | null {
+    const parsed = RoomIdSchema.safeParse(this.kv.get(`${HANDLE_PREFIX}${handle}`));
+    return parsed.success ? parsed.data : null;
+  }
+
+  set(handle: string, roomId: RoomId): void {
+    this.kv.put(`${HANDLE_PREFIX}${handle}`, roomId);
+  }
+
+  release(handle: string): void {
+    this.kv.delete(`${HANDLE_PREFIX}${handle}`);
   }
 }

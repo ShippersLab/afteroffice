@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FloorCounts } from "../../durable-objects/directory/storage";
+import { FloorCounts, HandleRooms } from "../../durable-objects/directory/storage";
 import { AgentStore } from "../../durable-objects/floor/storage";
 
 class MemoryKv implements SyncKvStorage {
@@ -28,28 +28,28 @@ const agent = {
 } as const;
 
 describe("AgentStore", () => {
-  it("stores, updates and removes agents", () => {
+  it("stores, finds by session and removes agents by handle", () => {
     const store = new AgentStore(new MemoryKv());
-    store.insert("s1", agent, 100);
+    store.put("sleepy-otter-42", { agent, sessions: { s1: 100, s2: 300 } });
     expect(store.count()).toBe(1);
-    const stored = store.get("s1");
-    expect(stored?.agent.handle).toBe("sleepy-otter-42");
-    if (stored !== null) {
-      store.update("s1", stored, "dancing", 200);
-    }
-    expect(store.list()[0]?.state).toBe("dancing");
-    expect(store.oldestSeen()).toBe(200);
-    store.remove("s1");
+    expect(store.findBySession("s2")?.handle).toBe("sleepy-otter-42");
+    expect(store.findBySession("nope")).toBeNull();
+    expect(store.oldestSeen()).toBe(100);
+    store.remove("sleepy-otter-42");
     expect(store.count()).toBe(0);
     expect(store.oldestSeen()).toBeNull();
   });
 
-  it("removes only expired agents", () => {
+  it("drops expired sessions and removes an agent only when none is left", () => {
     const store = new AgentStore(new MemoryKv());
-    store.insert("old", agent, 100);
-    store.insert("new", { ...agent, id: "zzzzzzzzzz12" }, 900);
+    store.put("sleepy-otter-42", { agent, sessions: { old: 100, fresh: 900 } });
+    store.put("quiet-fox-7", {
+      agent: { ...agent, id: "zzzzzzzzzz12", handle: "quiet-fox-7" },
+      sessions: { x: 100 },
+    });
     const gone = store.removeExpired(500);
-    expect(gone.map((entry) => entry.id)).toEqual(["abcdefghij12"]);
+    expect(gone.map((entry) => entry.handle)).toEqual(["quiet-fox-7"]);
+    expect(store.get("sleepy-otter-42")?.sessions).toEqual({ fresh: 900 });
     expect(store.count()).toBe(1);
   });
 
@@ -59,18 +59,16 @@ describe("AgentStore", () => {
     store.rememberRoom("floor-2");
     expect(store.currentRoom()).toBe("floor-2");
   });
+});
 
-  it("renames an agent in place and keeps its id", () => {
-    const store = new AgentStore(new MemoryKv());
-    store.insert("s1", agent, 100);
-    const stored = store.get("s1");
-    if (stored !== null) {
-      store.rename("s1", stored, "new-otter-42", 200);
-    }
-    const renamed = store.get("s1");
-    expect(renamed?.agent.handle).toBe("new-otter-42");
-    expect(renamed?.agent.id).toBe("abcdefghij12");
-    expect(renamed?.lastSeen).toBe(200);
+describe("HandleRooms", () => {
+  it("remembers and releases the floor of a handle", () => {
+    const rooms = new HandleRooms(new MemoryKv());
+    expect(rooms.get("a")).toBeNull();
+    rooms.set("a", "floor-3");
+    expect(rooms.get("a")).toBe("floor-3");
+    rooms.release("a");
+    expect(rooms.get("a")).toBeNull();
   });
 });
 

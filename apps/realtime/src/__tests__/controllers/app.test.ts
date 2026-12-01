@@ -19,17 +19,26 @@ function makeEnv(limit = true) {
     EVENTS_LIMITER: limiter,
     LIVE_LIMITER: limiter,
     DIRECTORY: {
-      getByName: () => ({ assign: () => "floor-1", stats: () => ({ online: 2, floors: 1 }) }),
+      getByName: () => ({
+        assign: () => "floor-1",
+        roomOf: () => null,
+        stats: () => ({ online: 2, floors: 1 }),
+      }),
     },
     FLOOR: { getByName: () => ({ apply, enter }) },
   } as unknown as Env;
   return { env, apply, enter };
 }
 
-const executionCtx = { waitUntil: () => undefined, passThroughOnException: () => undefined };
+const executionCtx = {
+  waitUntil: () => undefined,
+  passThroughOnException: () => undefined,
+};
 
 function post(env: Env, body: string, authorized = true) {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
   if (authorized) {
     headers["authorization"] = `Bearer ${TOKEN}`;
   }
@@ -93,7 +102,11 @@ describe("app", () => {
 
   it("returns 204 for other events and 409 for unknown sessions", async () => {
     const { env, apply } = makeEnv();
-    const body = JSON.stringify({ type: "heartbeat", sessionId: SESSION, roomId: "floor-1" });
+    const body = JSON.stringify({
+      type: "heartbeat",
+      sessionId: SESSION,
+      roomId: "floor-1",
+    });
     expect((await post(env, body)).status).toBe(204);
     apply.mockResolvedValue(false);
     expect((await post(env, body)).status).toBe(409);

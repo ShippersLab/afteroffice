@@ -1,19 +1,23 @@
+import { type FloorSummary, floorRoomId, MIN_VISIBLE_FLOORS } from "@afteroffice/core";
 import { MIN_ALARM_DELAY_MS } from "../configuration/constants";
-import { type Rand, randomInt, secureRandom } from "../utilities/random";
 
 export type FloorCount = { floor: number; count: number };
 
-export function pickFloor(
-  floors: readonly FloorCount[],
-  capacity: number,
-  rand: Rand = secureRandom,
-): number {
-  const open = floors.filter((entry) => entry.count < capacity);
-  const chosen = open[randomInt(open.length, rand)];
-  if (chosen !== undefined) {
-    return chosen.floor;
+export function pickFloor(floors: readonly FloorCount[], capacity: number): number {
+  const counts = new Map(floors.map((entry) => [entry.floor, entry.count]));
+  let floor = 1;
+  while ((counts.get(floor) ?? 0) >= capacity) {
+    floor += 1;
   }
-  return floors.reduce((highest, entry) => Math.max(highest, entry.floor), 0) + 1;
+  return floor;
+}
+
+export function hasCapacity(
+  floors: readonly FloorCount[],
+  floor: number,
+  capacity: number,
+): boolean {
+  return (floors.find((entry) => entry.floor === floor)?.count ?? 0) < capacity;
 }
 
 export function busiestFloor(floors: readonly FloorCount[]): number {
@@ -32,4 +36,22 @@ export function busiestFloor(floors: readonly FloorCount[]): number {
 
 export function nextAlarmAt(oldestSeen: number, now: number, timeoutMs: number): number {
   return Math.max(oldestSeen + timeoutMs, now + MIN_ALARM_DELAY_MS);
+}
+
+export function floorSummaries(floors: readonly FloorCount[], capacity: number): FloorSummary[] {
+  const byFloor = new Map<number, number>();
+  for (let floor = 1; floor <= MIN_VISIBLE_FLOORS; floor += 1) {
+    byFloor.set(floor, 0);
+  }
+
+  for (const entry of floors) {
+    byFloor.set(entry.floor, entry.count);
+  }
+  return [...byFloor.entries()]
+    .toSorted(([a], [b]) => a - b)
+    .map(([floor, online]) => ({
+      roomId: floorRoomId(floor),
+      online,
+      capacity,
+    }));
 }

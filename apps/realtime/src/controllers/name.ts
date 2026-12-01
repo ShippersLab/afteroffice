@@ -8,6 +8,7 @@ export async function renameHandle(c: Context<AppEnv>, body: NameRequest): Promi
   if (body.handle === c.var.handle) {
     return c.json({ handle: body.handle });
   }
+
   const renamed = await renameAccount(c.var.getDatabase, c.var.tokenHash, body.handle);
   return renamed ? c.json({ handle: body.handle }) : errorResponse(c, 409, "handle_taken");
 }

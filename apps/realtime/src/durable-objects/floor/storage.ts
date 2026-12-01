@@ -1,64 +1,59 @@
-import { type AgentState, type PublicAgent, type RoomId, RoomIdSchema } from "@afteroffice/core";
+import { type PublicAgent, type RoomId, RoomIdSchema } from "@afteroffice/core";
+import { oldestSession, withoutExpired } from "../../services/sessions";
 import { type StoredAgent, StoredAgentSchema } from "./schema";
 
 const AGENT_PREFIX = "agent:";
 const ROOM_KEY = "roomId";
 
+export type Owner = { handle: string; stored: StoredAgent };
+
 export class AgentStore {
   constructor(private readonly kv: SyncKvStorage) {}
 
-  get(sessionId: string): StoredAgent | null {
-    const parsed = StoredAgentSchema.safeParse(this.kv.get(`${AGENT_PREFIX}${sessionId}`));
+  get(handle: string): StoredAgent | null {
+    const parsed = StoredAgentSchema.safeParse(this.kv.get(`${AGENT_PREFIX}${handle}`));
     return parsed.success ? parsed.data : null;
   }
 
-  private entries(): [string, StoredAgent][] {
-    const result: [string, StoredAgent][] = [];
+  private entries(): Owner[] {
+    const result: Owner[] = [];
     for (const [key, value] of this.kv.list({ prefix: AGENT_PREFIX })) {
       const parsed = StoredAgentSchema.safeParse(value);
       if (parsed.success) {
-        result.push([key.slice(AGENT_PREFIX.length), parsed.data]);
+        result.push({
+          handle: key.slice(AGENT_PREFIX.length),
+          stored: parsed.data,
+        });
       }
     }
     return result;
   }
 
+  findBySession(sessionId: string): Owner | null {
+    return this.entries().find((entry) => Object.hasOwn(entry.stored.sessions, sessionId)) ?? null;
+  }
+
   list(): PublicAgent[] {
-    return this.entries().map(([, stored]) => stored.agent);
+    return this.entries().map((entry) => entry.stored.agent);
   }
 
-  insert(sessionId: string, agent: PublicAgent, now: number): void {
-    this.kv.put(`${AGENT_PREFIX}${sessionId}`, { agent, lastSeen: now });
+  put(handle: string, stored: StoredAgent): void {
+    this.kv.put(`${AGENT_PREFIX}${handle}`, stored);
   }
 
-  update(sessionId: string, stored: StoredAgent, state: AgentState, now: number): void {
-    this.kv.put(`${AGENT_PREFIX}${sessionId}`, {
-      agent: { ...stored.agent, state },
-      lastSeen: now,
-    });
+  remove(handle: string): void {
+    this.kv.delete(`${AGENT_PREFIX}${handle}`);
   }
 
-  touch(sessionId: string, stored: StoredAgent, now: number): void {
-    this.kv.put(`${AGENT_PREFIX}${sessionId}`, { ...stored, lastSeen: now });
-  }
-
-  rename(sessionId: string, stored: StoredAgent, handle: string, now: number): void {
-    this.kv.put(`${AGENT_PREFIX}${sessionId}`, {
-      agent: { ...stored.agent, handle },
-      lastSeen: now,
-    });
-  }
-
-  remove(sessionId: string): void {
-    this.kv.delete(`${AGENT_PREFIX}${sessionId}`);
-  }
-
-  removeExpired(cutoff: number): PublicAgent[] {
-    const gone: PublicAgent[] = [];
-    for (const [sessionId, stored] of this.entries()) {
-      if (stored.lastSeen < cutoff) {
-        this.kv.delete(`${AGENT_PREFIX}${sessionId}`);
-        gone.push(stored.agent);
+  removeExpired(cutoff: number): Owner[] {
+    const gone: Owner[] = [];
+    for (const entry of this.entries()) {
+      const sessions = withoutExpired(entry.stored.sessions, cutoff);
+      if (Object.keys(sessions).length === 0) {
+        this.remove(entry.handle);
+        gone.push(entry);
+      } else if (Object.keys(sessions).length !== Object.keys(entry.stored.sessions).length) {
+        this.put(entry.handle, { ...entry.stored, sessions });
       }
     }
     return gone;
@@ -69,7 +64,9 @@ export class AgentStore {
   }
 
   oldestSeen(): number | null {
-    const seen = this.entries().map(([, stored]) => stored.lastSeen);
+    const seen = this.entries()
+      .map((entry) => oldestSession(entry.stored.sessions))
+      .filter((value): value is number => value !== null);
     return seen.length === 0 ? null : Math.min(...seen);
   }
 

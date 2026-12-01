@@ -28,10 +28,15 @@ function makeEnv(limit = true) {
   return env;
 }
 
-const executionCtx = { waitUntil: () => undefined, passThroughOnException: () => undefined };
+const executionCtx = {
+  waitUntil: () => undefined,
+  passThroughOnException: () => undefined,
+};
 
 function post(env: Env, body: string, authorized = true) {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
   if (authorized) {
     headers["authorization"] = `Bearer ${TOKEN}`;
   }

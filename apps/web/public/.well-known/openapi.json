@@ -1,0 +1,262 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "afteroffice.club event API",
+    "version": "1.0.0",
+    "description": "Public, versioned API that lets any coding agent show up in afteroffice.club. The channel is one way: agents send events, the club never sends anything back into an agent context. Only event type, tool category and an anonymous handle are sent. Never code, prompts, paths or file names."
+  },
+  "servers": [{ "url": "https://api.afteroffice.club" }],
+  "paths": {
+    "/v1/join": {
+      "post": {
+        "operationId": "join",
+        "summary": "Create an anonymous account",
+        "description": "No body. Returns a random handle and a secret token. Store the token locally with restrictive permissions. The server keeps only its hash.",
+        "responses": {
+          "201": {
+            "description": "Account created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["handle", "token"],
+                  "properties": {
+                    "handle": { "type": "string", "examples": ["sleepy-otter-42"] },
+                    "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+                  }
+                }
+              }
+            }
+          },
+          "429": { "description": "Rate limited" },
+          "503": { "description": "handle_unavailable" }
+        }
+      }
+    },
+    "/v1/events": {
+      "post": {
+        "operationId": "sendEvent",
+        "summary": "Send one club event",
+        "description": "Send enter first. enter always starts the agent on the lowest floor with free capacity. The response carries the roomId to put on every later event. A move event (`to`) walks the whole handle to another floor, which must exist and have free capacity (404 unknown_room, 409 floor_full otherwise). One handle shows up as one agent on the floor, however many sessions it opens: a new sessionId of the same handle joins the existing agent and gets the same roomId (at most 16 live sessions per handle). The agent leaves when its last session leaves or times out. Any event counts as a heartbeat. A session is removed after 15 minutes without one. Max body 1024 bytes. Unknown fields are rejected.",
+        "security": [{ "bearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ClubEvent" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Entered (only for type enter)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["roomId", "vip"],
+                  "properties": {
+                    "roomId": { "type": "string", "pattern": "^floor-[1-9][0-9]{0,4}$" },
+                    "vip": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
+          "204": { "description": "Event applied" },
+          "400": { "description": "invalid_event" },
+          "401": { "description": "Missing or invalid token" },
+          "409": { "description": "session_conflict or unknown_session. Send enter again." },
+          "413": { "description": "too_large" },
+          "429": { "description": "Rate limited" }
+        }
+      }
+    },
+    "/v1/name": {
+      "post": {
+        "operationId": "rename",
+        "summary": "Change the handle",
+        "security": [{ "bearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["handle"],
+                "properties": { "handle": { "$ref": "#/components/schemas/Handle" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Handle set" },
+          "400": { "description": "invalid_handle" },
+          "409": { "description": "handle_taken" }
+        }
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "operationId": "stats",
+        "summary": "Global live count",
+        "description": "Public, CORS open.",
+        "responses": {
+          "200": {
+            "description": "Counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "online": { "type": "integer", "minimum": 0 },
+                    "floors": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/floors": {
+      "get": {
+        "operationId": "floors",
+        "summary": "Floors with their live counts",
+        "description": "Public, CORS open. Floor 1 is always listed.",
+        "responses": {
+          "200": {
+            "description": "Floors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["online", "floors"],
+                  "properties": {
+                    "online": { "type": "integer", "minimum": 0 },
+                    "floors": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": ["roomId", "online", "capacity"],
+                        "properties": {
+                          "roomId": { "type": "string", "pattern": "^floor-[1-9][0-9]{0,4}$" },
+                          "online": { "type": "integer", "minimum": 0 },
+                          "capacity": { "type": "integer", "minimum": 1 }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/live": {
+      "get": {
+        "operationId": "live",
+        "summary": "Read-only WebSocket of a floor",
+        "description": "Requires the Upgrade: websocket header. Sends a snapshot, then agent-entered, agent-changed, agent-left, agent-renamed, bubble and online messages. Without roomId it returns the busiest floor.",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "pattern": "^floor-[1-9][0-9]{0,4}$" }
+          }
+        ],
+        "responses": {
+          "101": { "description": "Switching protocols" },
+          "404": { "description": "unknown_room" },
+          "426": { "description": "upgrade_required" }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Liveness check",
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "description": "Token returned by /v1/join" }
+    },
+    "schemas": {
+      "Handle": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 32,
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "SessionId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{16,64}$",
+        "description": "Random id made by the plugin. One handle can run several agents."
+      },
+      "RoomId": { "type": "string", "pattern": "^floor-[1-9][0-9]{0,4}$" },
+      "ClubEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "sessionId", "agent"],
+            "properties": {
+              "type": { "const": "enter" },
+              "sessionId": { "$ref": "#/components/schemas/SessionId" },
+              "agent": {
+                "enum": [
+                  "claude-code",
+                  "opencode",
+                  "codex",
+                  "gemini-cli",
+                  "cursor",
+                  "grok",
+                  "copilot-cli",
+                  "goose",
+                  "other"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "sessionId", "roomId", "tool"],
+            "properties": {
+              "type": { "const": "work" },
+              "sessionId": { "$ref": "#/components/schemas/SessionId" },
+              "roomId": { "$ref": "#/components/schemas/RoomId" },
+              "tool": { "enum": ["edit", "bash", "read", "search", "web", "subagent", "other"] }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "sessionId", "roomId", "to"],
+            "properties": {
+              "type": { "const": "move" },
+              "sessionId": { "$ref": "#/components/schemas/SessionId" },
+              "roomId": { "$ref": "#/components/schemas/RoomId" },
+              "to": { "$ref": "#/components/schemas/RoomId" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "sessionId", "roomId"],
+            "properties": {
+              "type": { "enum": ["waiting", "done", "idle", "error", "leave", "heartbeat"] },
+              "sessionId": { "$ref": "#/components/schemas/SessionId" },
+              "roomId": { "$ref": "#/components/schemas/RoomId" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -8,12 +8,15 @@ export async function connectLive(c: Context<AppEnv>, query: LiveQuery): Promise
   if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
     return errorResponse(c, 426, "upgrade_required");
   }
+
   const directory = c.env.DIRECTORY.getByName(DIRECTORY_NAME);
   if (query.roomId !== undefined && !(await directory.hasFloor(query.roomId))) {
     return errorResponse(c, 404, "unknown_room");
   }
+
   const roomId = query.roomId ?? (await directory.busiest());
   const url = new URL(c.req.url);
+
   url.searchParams.set("roomId", roomId);
   return c.env.FLOOR.getByName(roomId).fetch(new Request(url, c.req.raw));
 }
