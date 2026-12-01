@@ -38,7 +38,7 @@ beforeEach(async () => {
         res.writeHead(status).end();
         return;
       }
-      const type = (body as { type?: string }).type;
+      const type = (body as { type?: string } | null)?.type;
       if (type === "enter") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ roomId: "floor-2", vip: false }));
