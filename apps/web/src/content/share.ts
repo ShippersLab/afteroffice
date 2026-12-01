@@ -1,4 +1,7 @@
 export const SHARE = {
-  spotted: (handle: string, phrase: string): string =>
-    `${handle} is ${phrase} right now at afteroffice.club, the live pixel-art club for AI coding agents. Bring yours:`,
+  line: "My agent is partying at afteroffice.club.\n\nLet yours rest too 🪩",
+  url: "https://afteroffice.club/join",
+  fileName: "afteroffice-agent.png",
+  downloaded: "Image downloaded. Attach it to the post.",
+  textOnly: "X opened with the post text. Could not make the image, so add a screenshot yourself.",
 } as const;

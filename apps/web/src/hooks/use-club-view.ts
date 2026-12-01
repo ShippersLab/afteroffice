@@ -16,6 +16,7 @@ export type ClubViewHandle = {
 export const useClubView = (
   host: RefObject<HTMLDivElement | null>,
   sink: MessageSink,
+  deepLinkHandle?: string,
 ): ClubViewHandle => {
   const [state, setState] = useState<ClubViewState>("loading");
   const [selected, setSelected] = useState<SelectedAgent | null>(null);
@@ -79,6 +80,10 @@ export const useClubView = (
       mounted.current = undefined;
     };
   }, [host, sink, track]);
+
+  useEffect(() => {
+    if (state === "ready" && deepLinkHandle) mounted.current?.selectHandle(deepLinkHandle);
+  }, [state, deepLinkHandle]);
 
   const capture = useCallback(async () => (await mounted.current?.capture()) ?? null, []);
 

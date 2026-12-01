@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLiveUrl, realtimeOrigins } from "../realtime-url";
+import { buildLiveUrl, buildWhereUrl, realtimeOrigins } from "../realtime-url";
 
 describe("buildLiveUrl", () => {
   it("defaults to local realtime", () => {
@@ -25,5 +25,13 @@ describe("realtimeOrigins", () => {
       "https://rt.afteroffice.club",
       "wss://rt.afteroffice.club",
     ]);
+  });
+});
+
+describe("buildWhereUrl", () => {
+  it("builds the where endpoint for a handle", () => {
+    expect(buildWhereUrl("https://rt.afteroffice.club/x?y=1", "sleepy-otter-42")).toBe(
+      "https://rt.afteroffice.club/v1/where/sleepy-otter-42",
+    );
   });
 });

@@ -27,3 +27,11 @@ export const realtimeOrigins = (base: string | undefined): string[] => {
   http.protocol = live.protocol === "wss:" ? "https:" : "http:";
   return [http.origin, live.origin];
 };
+
+export const buildWhereUrl = (base: string | undefined, handle: string): string => {
+  const url = new URL(base?.trim() ? base.trim() : DEFAULT_REALTIME_URL);
+  url.pathname = `/v1/where/${encodeURIComponent(handle)}`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+};

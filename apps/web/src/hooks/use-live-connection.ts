@@ -10,6 +10,7 @@ import {
 } from "../library/realtime/floor-param";
 import { onlineCountOf, parseLiveMessage } from "../library/realtime/parse-message";
 import { buildLiveUrl } from "../library/realtime/realtime-url";
+import { useDeepLinkReady } from "./use-deep-link";
 
 export type ConnectionStatus = "connecting" | "live" | "offline";
 
@@ -23,12 +24,14 @@ export const useLiveConnection = (onMessage: (message: LiveMessage) => void): Li
   const handler = useRef(onMessage);
   const search = useSyncExternalStore(subscribeToFloor, readFloorSearch, () => "");
   const roomId = parseFloorParam(search);
+  const ready = useDeepLinkReady(search);
 
   useEffect(() => {
     handler.current = onMessage;
   }, [onMessage]);
 
   useEffect(() => {
+    if (!ready) return;
     const url = buildLiveUrl(environment.VITE_REALTIME_URL, roomId);
     let socket: WebSocket | undefined;
     let timer: number | undefined;
@@ -79,7 +82,7 @@ export const useLiveConnection = (onMessage: (message: LiveMessage) => void): Li
       window.clearTimeout(timer);
       socket?.close();
     };
-  }, [roomId]);
+  }, [roomId, ready]);
 
   return { status, online };
 };

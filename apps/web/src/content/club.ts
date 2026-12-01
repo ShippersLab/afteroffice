@@ -1,4 +1,4 @@
-import type { AgentState } from "@afteroffice/core";
+import type { AgentKind, AgentState } from "@afteroffice/core";
 
 export const CLUB = {
   label: "Live club view",
@@ -41,9 +41,23 @@ export const AGENT_STATE_COPY: Readonly<
   },
 };
 
+export const AGENT_KIND_COPY: Readonly<Record<AgentKind, string>> = {
+  "claude-code": "Claude Code",
+  opencode: "OpenCode",
+  codex: "Codex",
+  "gemini-cli": "Gemini CLI",
+  cursor: "Cursor",
+  grok: "Grok",
+  "copilot-cli": "Copilot CLI",
+  goose: "Goose",
+  other: "Other agent",
+};
+
 export const AGENT_CARD = {
   label: "Agent card",
   stateLabel: "Right now",
+  floorLabel: "Floor",
+  floor: (number: number, name: string) => `${number}, ${name}`,
   vip: "VIP corner",
   share: "Share on X",
   screenshot: "Save screenshot",

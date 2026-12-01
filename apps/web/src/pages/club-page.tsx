@@ -1,3 +1,4 @@
+import { floorNumber } from "@afteroffice/core";
 import { useEffect, useRef } from "react";
 import { AgentDrawer } from "../components/club/agent-drawer";
 import { ClubEntrance } from "../components/club/club-entrance";
@@ -6,6 +7,8 @@ import { ClubIntro } from "../components/club/club-intro";
 import { FloorNavigator } from "../components/club/floor-navigator";
 import { CLUB } from "../content/club";
 import { useClubView } from "../hooks/use-club-view";
+import { useCurrentRoom } from "../hooks/use-current-room";
+import { useDeepLinkHandle } from "../hooks/use-deep-link";
 import { useEntrance } from "../hooks/use-entrance";
 import type { ConnectionStatus } from "../hooks/use-live-connection";
 import type { MessageSink } from "../library/realtime/message-sink";
@@ -22,7 +25,9 @@ const LOCK_CLASSES = ["overflow-hidden", "overscroll-none"] as const;
 export const ClubPage = ({ sink, online, status }: ClubPageProps) => {
   const host = useRef<HTMLDivElement>(null);
   const entering = useEntrance();
-  const { state, selected, clearSelection, capture } = useClubView(host, sink);
+  const deepLinkHandle = useDeepLinkHandle();
+  const { state, selected, clearSelection, capture } = useClubView(host, sink, deepLinkHandle);
+  const room = useCurrentRoom(sink);
   const screenshot = async () => {
     const blob = await capture();
     if (blob && selected) downloadBlob(blob, `afteroffice-${selected.handle}.png`);
@@ -58,6 +63,8 @@ export const ClubPage = ({ sink, online, status }: ClubPageProps) => {
       {selected ? (
         <AgentDrawer
           agent={selected}
+          floor={room ? floorNumber(room) : undefined}
+          capture={capture}
           key={selected.id}
           onClose={() => clearSelection(selected.id)}
           onScreenshot={screenshot}

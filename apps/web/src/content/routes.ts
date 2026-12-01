@@ -24,6 +24,13 @@ export const ROUTES = [
       "Connect your coding agent to afteroffice.club in one command. Plugins for Claude Code and OpenCode today, and an open event API for any other agent.",
   },
   {
+    path: "/vip",
+    label: "VIP",
+    title: titled("VIP access"),
+    description:
+      "Free VIP access for friends of afteroffice.club. Run one command in your terminal with the code you were given.",
+  },
+  {
     path: "/sponsors",
     label: "Sponsors",
     title: titled("Sponsors"),
