@@ -14,7 +14,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 if [ ! -f "$root/dist/afteroffice.mjs" ]; then
   echo "afteroffice is missing its bundle at $root/dist/afteroffice.mjs." >&2
-  echo "Reinstall it: curl -fsSL https://raw.githubusercontent.com/ShippersLab/afteroffice/main/install.sh | bash" >&2
+  echo "Reinstall it: curl -fsSL https://afteroffice.club/claude | sh" >&2
   exit 1
 fi
 exec node "$root/dist/afteroffice.mjs" "$@"

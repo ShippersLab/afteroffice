@@ -3,6 +3,8 @@ import {
   ClubEventSchema,
   type EnterResponse,
   EnterResponseSchema,
+  type FloorsResponse,
+  FloorsResponseSchema,
   HandleSchema,
 } from "@afteroffice/core";
 import { z } from "zod";
@@ -64,6 +66,22 @@ async function post(
     return { ok: true, status: response.status, body: parsed };
   } catch {
     return { ok: false, reason: "network", status: null };
+  }
+}
+
+export async function fetchFloors(url: string = apiUrl()): Promise<FloorsResponse | undefined> {
+  try {
+    const response = await fetch(`${url}/v1/floors`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const body: unknown = await response.json();
+    const parsed = FloorsResponseSchema.safeParse(body);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
   }
 }
 

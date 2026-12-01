@@ -19,17 +19,21 @@ export async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function runHook(eventName: string): Promise<void> {
+export async function runHook(eventName: string, agent: string): Promise<void> {
   try {
     const payload = await readStdin();
     const entry = process.argv[1];
     if (entry === undefined) {
       return;
     }
-    const child = spawn(process.execPath, [entry, "hook-run", eventName], {
-      detached: true,
-      stdio: ["pipe", "ignore", "ignore"],
-    });
+    const child = spawn(
+      process.execPath,
+      [entry, "hook-run", eventName, ...(agent === "" ? [] : [agent])],
+      {
+        detached: true,
+        stdio: ["pipe", "ignore", "ignore"],
+      },
+    );
     child.on("error", () => undefined);
     child.stdin.on("error", () => undefined);
     await new Promise<void>((resolve) => child.stdin.end(payload, resolve));

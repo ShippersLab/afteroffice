@@ -10,6 +10,7 @@ import {
   type SessionRecord,
   writeSession,
 } from "./session-store";
+import { wanderSession } from "./wander-session";
 
 const CONFLICT_STATUS = 409;
 const WORK_THROTTLE_MS = 60_000;
@@ -150,5 +151,8 @@ export async function reportSignal(
   const sessionId = deriveSessionId(harnessSessionId);
   const existing = await readSession(sessionId);
   const delivered = await deliver(identity, sessionId, agent, existing, signal);
+  if (delivered && signal.type === "done") {
+    await wanderSession(identity, sessionId);
+  }
   return delivered ? { ok: true } : { ok: false, reason: "failed" };
 }

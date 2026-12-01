@@ -125,30 +125,62 @@ install_cli() {
   esac
 }
 
+install_hooks() {
+  AGENT=$1
+  NAME=$2
+  PROBE=$3
+  if ! command -v "$PROBE" >/dev/null 2>&1 && [ ! -d "$HOME/.$AGENT" ]; then
+    say "$NAME not found, skipping."
+    return 0
+  fi
+  if AFTEROFFICE_BIN="$HOME/.local/bin/afteroffice" "$HOME/.local/bin/afteroffice" setup "$AGENT"; then
+    say "$NAME hooks installed. Start a new $NAME session."
+  else
+    say "could not set up $NAME automatically. See https://afteroffice.club/agents.md"
+  fi
+}
+
 usage() {
-  say "Usage: ./install.sh [claude|opencode|both]"
+  say "Usage: ./install.sh [claude|opencode|codex|gemini|cursor|grok|copilot|both|all]"
 }
 
 case "$SCOPE" in
-  claude) ;;
-  opencode) ;;
-  both) ;;
+  claude | opencode | codex | gemini | cursor | grok | copilot | both | all) ;;
   *)
     usage
     exit 1
     ;;
 esac
 
+wants() {
+  [ "$SCOPE" = "$1" ] || [ "$SCOPE" = "all" ] || { [ "$SCOPE" = "both" ] && { [ "$1" = "claude" ] || [ "$1" = "opencode" ]; }; }
+}
+
 locate_repo
 say "Using the afteroffice repository at $DEST"
 
-if [ "$SCOPE" = "claude" ] || [ "$SCOPE" = "both" ]; then
+if wants claude; then
   install_claude
 fi
-if [ "$SCOPE" = "opencode" ] || [ "$SCOPE" = "both" ]; then
+if wants opencode; then
   install_opencode
 fi
 install_cli
+if wants codex; then
+  install_hooks codex Codex codex
+fi
+if wants gemini; then
+  install_hooks gemini-cli "Gemini CLI" gemini
+fi
+if wants cursor; then
+  install_hooks cursor Cursor cursor-agent
+fi
+if wants grok; then
+  install_hooks grok Grok grok
+fi
+if wants copilot; then
+  install_hooks copilot-cli "Copilot CLI" copilot
+fi
 
 say ""
 say "Next steps:"

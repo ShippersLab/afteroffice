@@ -5620,7 +5620,17 @@ function superRefine(fn, params) {
 var RoomIdSchema = string2().regex(/^floor-[1-9][0-9]{0,4}$/);
 
 // ../core/src/protocol/events.ts
-var AGENT_KINDS = ["claude-code", "opencode"];
+var AGENT_KINDS = [
+  "claude-code",
+  "opencode",
+  "codex",
+  "gemini-cli",
+  "cursor",
+  "grok",
+  "copilot-cli",
+  "goose",
+  "other"
+];
 var AgentKindSchema = _enum(AGENT_KINDS);
 var TOOL_CATEGORIES = [
   "edit",
@@ -5648,15 +5658,39 @@ var WorkEventSchema = strictObject({
   ...inRoom,
   tool: ToolCategorySchema
 });
-var WaitingEventSchema = strictObject({ type: literal("waiting"), ...inRoom });
-var DoneEventSchema = strictObject({ type: literal("done"), ...inRoom });
-var IdleEventSchema = strictObject({ type: literal("idle"), ...inRoom });
-var ErrorEventSchema = strictObject({ type: literal("error"), ...inRoom });
-var LeaveEventSchema = strictObject({ type: literal("leave"), ...inRoom });
-var HeartbeatEventSchema = strictObject({ type: literal("heartbeat"), ...inRoom });
+var WaitingEventSchema = strictObject({
+  type: literal("waiting"),
+  ...inRoom
+});
+var DoneEventSchema = strictObject({
+  type: literal("done"),
+  ...inRoom
+});
+var IdleEventSchema = strictObject({
+  type: literal("idle"),
+  ...inRoom
+});
+var ErrorEventSchema = strictObject({
+  type: literal("error"),
+  ...inRoom
+});
+var LeaveEventSchema = strictObject({
+  type: literal("leave"),
+  ...inRoom
+});
+var HeartbeatEventSchema = strictObject({
+  type: literal("heartbeat"),
+  ...inRoom
+});
+var MoveEventSchema = strictObject({
+  type: literal("move"),
+  ...inRoom,
+  to: RoomIdSchema
+});
 var ClubEventSchema = discriminatedUnion("type", [
   EnterEventSchema,
   WorkEventSchema,
+  MoveEventSchema,
   WaitingEventSchema,
   DoneEventSchema,
   IdleEventSchema,
@@ -5667,6 +5701,16 @@ var ClubEventSchema = discriminatedUnion("type", [
 var EnterResponseSchema = strictObject({
   roomId: RoomIdSchema,
   vip: boolean2()
+});
+// ../core/src/protocol/floors.ts
+var FloorSummarySchema = strictObject({
+  roomId: RoomIdSchema,
+  online: number2().int().nonnegative(),
+  capacity: number2().int().positive()
+});
+var FloorsResponseSchema = strictObject({
+  online: number2().int().nonnegative(),
+  floors: array(FloorSummarySchema).min(1)
 });
 // ../core/src/state/agent-state.ts
 var AGENT_STATES = [
@@ -5896,14 +5940,14 @@ async function readStdin() {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
-async function runHook(eventName) {
+async function runHook(eventName, agent) {
   try {
     const payload = await readStdin();
     const entry = process.argv[1];
     if (entry === undefined) {
       return;
     }
-    const child = spawn(process.execPath, [entry, "hook-run", eventName], {
+    const child = spawn(process.execPath, [entry, "hook-run", eventName, ...agent === "" ? [] : [agent]], {
       detached: true,
       stdio: ["pipe", "ignore", "ignore"]
     });
@@ -5927,14 +5971,29 @@ var CATEGORY_BY_TOOL = new Map([
   ["multiedit", "edit"],
   ["notebookedit", "edit"],
   ["patch", "edit"],
+  ["apply_patch", "edit"],
+  ["write_file", "edit"],
+  ["replace", "edit"],
+  ["edit_file", "edit"],
+  ["create_file", "edit"],
   ["bash", "bash"],
+  ["shell", "bash"],
+  ["shell_command", "bash"],
+  ["exec_command", "bash"],
+  ["run_shell_command", "bash"],
   ["read", "read"],
+  ["read_file", "read"],
+  ["read_many_files", "read"],
   ["grep", "search"],
   ["glob", "search"],
   ["ls", "search"],
   ["list", "search"],
+  ["list_directory", "search"],
+  ["search_file_content", "search"],
   ["webfetch", "web"],
   ["websearch", "web"],
+  ["web_fetch", "web"],
+  ["google_web_search", "web"],
   ["task", "subagent"],
   ["agent", "subagent"]
 ]);
@@ -5996,6 +6055,84 @@ function mapClaudeHook(eventName, payload) {
   return signal === undefined ? undefined : { harnessSessionId: parsed.data.session_id, signal };
 }
 
+// ../cli/src/hooks/harness-hook.ts
+var Id = string2().min(1).max(512);
+var HarnessPayloadSchema = object({
+  session_id: Id.optional(),
+  sessionId: Id.optional(),
+  conversation_id: Id.optional(),
+  tool_name: string2().max(256).optional(),
+  toolName: string2().max(256).optional(),
+  notification_type: string2().max(64).optional()
+});
+var HARNESS_AGENTS = [
+  "codex",
+  "gemini-cli",
+  "cursor",
+  "grok",
+  "copilot-cli",
+  "goose"
+];
+function isHarnessAgent(name) {
+  return HARNESS_AGENTS.includes(name);
+}
+function waitingOrIdle(notificationType) {
+  if (notificationType === "idle_prompt") {
+    return { type: "idle" };
+  }
+  const asksPermission = notificationType === undefined || notificationType === "permission_prompt" || notificationType === "ToolPermission";
+  return asksPermission ? { type: "waiting" } : undefined;
+}
+function signalFor2(eventName, toolName, notificationType) {
+  switch (eventName.toLowerCase()) {
+    case "sessionstart":
+      return { type: "enter" };
+    case "pretooluse":
+    case "posttooluse":
+    case "beforetool":
+      return { type: "work", tool: mapToolNameToCategory(toolName ?? "") };
+    case "beforeshellexecution":
+      return { type: "work", tool: "bash" };
+    case "afterfileedit":
+      return { type: "work", tool: "edit" };
+    case "subagentstart":
+      return { type: "work", tool: "subagent" };
+    case "posttoolusefailure":
+    case "erroroccurred":
+      return { type: "error" };
+    case "permissionrequest":
+      return { type: "waiting" };
+    case "notification":
+      return waitingOrIdle(notificationType);
+    case "stop":
+    case "agentstop":
+    case "afteragent":
+      return { type: "done" };
+    case "precompact":
+      return { type: "idle" };
+    case "sessionend":
+      return { type: "leave" };
+    default:
+      return;
+  }
+}
+function mapHarnessHook(eventName, payload) {
+  const parsed = HarnessPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    return;
+  }
+  const data = parsed.data;
+  const harnessSessionId = data.session_id ?? data.sessionId ?? data.conversation_id;
+  if (harnessSessionId === undefined) {
+    return;
+  }
+  const signal = signalFor2(eventName, data.tool_name ?? data.toolName, data.notification_type);
+  if (signal === undefined) {
+    return;
+  }
+  return { harnessSessionId, signal };
+}
+
 // ../cli/src/client/http-client.ts
 var REQUEST_TIMEOUT_MS = 1500;
 var COMMAND_TIMEOUT_MS = 1e4;
@@ -6023,6 +6160,21 @@ async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
     return { ok: true, status: response.status, body: parsed };
   } catch {
     return { ok: false, reason: "network", status: null };
+  }
+}
+async function fetchFloors(url = apiUrl()) {
+  try {
+    const response = await fetch(`${url}/v1/floors`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      return;
+    }
+    const body = await response.json();
+    const parsed = FloorsResponseSchema.safeParse(body);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
   }
 }
 async function requestJoin(url = apiUrl()) {
@@ -6108,6 +6260,56 @@ var SESSION_ID_LENGTH = 32;
 function deriveSessionId(harnessSessionId) {
   const hashed = createHash("sha256").update(harnessSessionId).digest("base64url");
   return SessionIdSchema.parse(hashed.slice(0, SESSION_ID_LENGTH));
+}
+
+// ../cli/src/session/wander.ts
+var WANDER_ODDS = 4;
+function secureRandom() {
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return (buffer[0] ?? 0) / 4294967296;
+}
+function shouldWander(rand = secureRandom) {
+  return Math.floor(rand() * WANDER_ODDS) === 0;
+}
+function pickWanderTarget(floors, currentRoomId, rand = secureRandom) {
+  const open = floors.filter((floor) => floor.roomId !== currentRoomId && floor.online < floor.capacity);
+  if (open.length === 0) {
+    return;
+  }
+  return open[Math.floor(rand() * open.length)]?.roomId;
+}
+
+// ../cli/src/session/wander-session.ts
+async function wanderSession(identity, sessionId, rand = secureRandom) {
+  if (!shouldWander(rand)) {
+    return;
+  }
+  const session = await readSession(sessionId);
+  if (session === undefined) {
+    return;
+  }
+  const floors = await fetchFloors(identity.url);
+  if (floors === undefined) {
+    return;
+  }
+  const target = pickWanderTarget(floors.floors, session.roomId, rand);
+  if (target === undefined) {
+    return;
+  }
+  const result = await sendEventAs(identity, {
+    type: "move",
+    sessionId,
+    roomId: session.roomId,
+    to: target
+  });
+  if (!result.ok) {
+    return;
+  }
+  const current = await readSession(sessionId);
+  if (current !== undefined) {
+    await writeSession(sessionId, { ...current, roomId: target });
+  }
 }
 
 // ../cli/src/session/session.ts
@@ -6197,13 +6399,29 @@ async function reportSignal(harnessSessionId, agent, signal) {
   const sessionId = deriveSessionId(harnessSessionId);
   const existing = await readSession(sessionId);
   const delivered = await deliver(identity, sessionId, agent, existing, signal);
+  if (delivered && signal.type === "done") {
+    await wanderSession(identity, sessionId);
+  }
   return delivered ? { ok: true } : { ok: false, reason: "failed" };
 }
 
 // ../cli/src/commands/hook-run.ts
-async function runHookWorker(eventName) {
+async function runHarnessHook(eventName, agent, payload) {
+  const kind = AgentKindSchema.safeParse(agent);
+  const report = mapHarnessHook(eventName, payload);
+  if (!isHarnessAgent(agent) || !kind.success || report === undefined) {
+    return;
+  }
+  const signal = report.signal.type === "enter" ? { type: "enter", agent: kind.data } : report.signal;
+  await reportSignal(report.harnessSessionId, kind.data, signal);
+}
+async function runHookWorker(eventName, agent) {
   try {
     const payload = JSON.parse(await readStdin());
+    if (agent !== "" && agent !== "claude-code") {
+      await runHarnessHook(eventName, agent, payload);
+      return;
+    }
     const report = mapClaudeHook(eventName, payload);
     if (report !== undefined) {
       await reportSignal(report.harnessSessionId, "claude-code", report.signal);
@@ -6304,6 +6522,181 @@ async function runName(args) {
   const renamed = result.identity.handle;
   process.stdout.write(`Renamed to ${renamed}
 ${webUrl()}
+`);
+  return 0;
+}
+
+// ../cli/src/commands/setup.ts
+import { mkdir as mkdir2, readFile as readFile3, writeFile as writeFile2 } from "node:fs/promises";
+import { dirname as dirname2 } from "node:path";
+
+// ../cli/src/setup/hook-config.ts
+import { homedir as homedir2 } from "node:os";
+import { join as join4 } from "node:path";
+var SETUP_AGENTS = ["codex", "gemini-cli", "cursor", "grok", "copilot-cli"];
+var SECONDS = 3;
+var MILLISECONDS = 3000;
+var claudeStyle = (_event, command) => ({
+  hooks: [{ type: "command", command, timeout: SECONDS }]
+});
+var LAYOUTS = {
+  codex: {
+    path: () => join4(process.env.CODEX_HOME ?? join4(homedir2(), ".codex"), "hooks.json"),
+    shared: true,
+    events: [
+      "SessionStart",
+      "PreToolUse",
+      "PermissionRequest",
+      "Stop",
+      "SubagentStart",
+      "PreCompact",
+      "SessionEnd"
+    ],
+    entry: claudeStyle
+  },
+  "gemini-cli": {
+    path: () => join4(homedir2(), ".gemini", "settings.json"),
+    shared: true,
+    events: ["SessionStart", "BeforeTool", "Notification", "AfterAgent", "SessionEnd"],
+    entry: (_event, command) => ({
+      hooks: [{ name: "afteroffice", type: "command", command, timeout: MILLISECONDS }]
+    })
+  },
+  cursor: {
+    path: () => join4(homedir2(), ".cursor", "hooks.json"),
+    shared: true,
+    events: [
+      "sessionStart",
+      "postToolUse",
+      "postToolUseFailure",
+      "preCompact",
+      "stop",
+      "sessionEnd"
+    ],
+    entry: (_event, command) => ({ command })
+  },
+  grok: {
+    path: () => join4(homedir2(), ".grok", "hooks", "afteroffice.json"),
+    shared: false,
+    events: [
+      "SessionStart",
+      "PreToolUse",
+      "PostToolUseFailure",
+      "Notification",
+      "Stop",
+      "SubagentStart",
+      "PreCompact",
+      "SessionEnd"
+    ],
+    entry: claudeStyle
+  },
+  "copilot-cli": {
+    path: () => join4(homedir2(), ".copilot", "hooks", "afteroffice.json"),
+    shared: false,
+    events: [
+      "sessionStart",
+      "postToolUse",
+      "postToolUseFailure",
+      "notification",
+      "agentStop",
+      "sessionEnd"
+    ],
+    entry: (_event, command) => ({ type: "command", bash: command, timeoutSec: SECONDS })
+  }
+};
+function isSetupAgent(name) {
+  return SETUP_AGENTS.includes(name);
+}
+function hookCommand(binary, event, agent) {
+  const quoted = /^[\w./-]+$/.test(binary) ? binary : `"${binary}"`;
+  return `${quoted} hook ${event} ${agent} >/dev/null 2>&1 || true`;
+}
+function planHookConfig(agent, binary) {
+  const layout = LAYOUTS[agent];
+  const hooks = {};
+  for (const event of layout.events) {
+    hooks[event] = [layout.entry(event, hookCommand(binary, event, agent))];
+  }
+  return { path: layout.path(), shared: layout.shared, hooks };
+}
+function documentFor(agent, hooks) {
+  return agent === "cursor" || agent === "copilot-cli" ? { version: 1, hooks } : { hooks };
+}
+
+// ../cli/src/setup/merge-hooks.ts
+var OWN_ENTRY = /afteroffice"? hook /;
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isOwn(entry) {
+  return OWN_ENTRY.test(JSON.stringify(entry));
+}
+function mergeHooks(existing, hooks, version) {
+  const base = existing === undefined ? {} : existing;
+  if (!isRecord(base)) {
+    return;
+  }
+  const current = base.hooks === undefined ? {} : base.hooks;
+  if (!isRecord(current)) {
+    return;
+  }
+  const merged = { ...current };
+  for (const [event, entries] of Object.entries(hooks)) {
+    const previous = merged[event] === undefined ? [] : merged[event];
+    if (!Array.isArray(previous)) {
+      return;
+    }
+    merged[event] = [...previous.filter((entry) => !isOwn(entry)), ...entries];
+  }
+  return { ...version ? { version: 1 } : {}, ...base, hooks: merged };
+}
+
+// ../cli/src/commands/setup.ts
+async function readJson(path) {
+  let raw;
+  try {
+    raw = await readFile3(path, "utf8");
+  } catch {
+    return { ok: true, value: undefined };
+  }
+  if (raw.trim().length === 0) {
+    return { ok: true, value: undefined };
+  }
+  try {
+    return { ok: true, value: JSON.parse(raw) };
+  } catch {
+    return { ok: false };
+  }
+}
+async function runSetup(agent) {
+  if (!isSetupAgent(agent)) {
+    process.stderr.write(`Usage: afteroffice setup <${SETUP_AGENTS.join("|")}>
+`);
+    return 1;
+  }
+  const plan = planHookConfig(agent, process.env.AFTEROFFICE_BIN ?? "afteroffice");
+  const document = documentFor(agent, plan.hooks);
+  let output = document;
+  if (plan.shared) {
+    const existing = await readJson(plan.path);
+    if (!existing.ok) {
+      process.stderr.write(`Could not parse ${plan.path}. Add these hooks yourself:
+`);
+      process.stderr.write(`${JSON.stringify(document, null, 2)}
+`);
+      return 1;
+    }
+    output = mergeHooks(existing.value, plan.hooks, agent === "cursor");
+    if (output === undefined) {
+      process.stderr.write(`Unexpected shape in ${plan.path}. Add the hooks yourself.
+`);
+      return 1;
+    }
+  }
+  await mkdir2(dirname2(plan.path), { recursive: true });
+  await writeFile2(plan.path, `${JSON.stringify(output, null, 2)}
+`);
+  process.stdout.write(`Hooks for ${agent} written to ${plan.path}
 `);
   return 0;
 }
@@ -6413,15 +6806,15 @@ ${webUrl()}
 }
 
 // ../cli/src/main.ts
-var USAGE = `Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event>|simulate --agents N>
+var USAGE = `Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>
 `;
 async function dispatch(command, args) {
   switch (command) {
     case "hook":
-      await runHook(args[0] ?? "");
+      await runHook(args[0] ?? "", args[1] ?? "");
       return 0;
     case "hook-run":
-      await runHookWorker(args[0] ?? "");
+      await runHookWorker(args[0] ?? "", args[1] ?? "");
       return 0;
     case "join":
       return runJoin();
@@ -6433,6 +6826,8 @@ async function dispatch(command, args) {
       return runFloor();
     case "leave":
       return runLeave();
+    case "setup":
+      return runSetup(args[0] ?? "");
     case "simulate":
       return runSimulate(args);
     default:

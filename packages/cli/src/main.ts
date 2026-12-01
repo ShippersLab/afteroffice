@@ -4,19 +4,20 @@ import { runHookWorker } from "./commands/hook-run";
 import { runJoin } from "./commands/join";
 import { runLeave } from "./commands/leave";
 import { runName } from "./commands/name";
+import { runSetup } from "./commands/setup";
 import { runSimulate } from "./commands/simulate/simulate";
 import { runWhoami } from "./commands/whoami";
 
 const USAGE =
-  "Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event>|simulate --agents N>\n";
+  "Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>\n";
 
 async function dispatch(command: string | undefined, args: readonly string[]): Promise<number> {
   switch (command) {
     case "hook":
-      await runHook(args[0] ?? "");
+      await runHook(args[0] ?? "", args[1] ?? "");
       return 0;
     case "hook-run":
-      await runHookWorker(args[0] ?? "");
+      await runHookWorker(args[0] ?? "", args[1] ?? "");
       return 0;
     case "join":
       return runJoin();
@@ -28,6 +29,8 @@ async function dispatch(command: string | undefined, args: readonly string[]): P
       return runFloor();
     case "leave":
       return runLeave();
+    case "setup":
+      return runSetup(args[0] ?? "");
     case "simulate":
       return runSimulate(args);
     default:

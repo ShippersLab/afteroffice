@@ -5618,7 +5618,17 @@ function superRefine(fn, params) {
 var RoomIdSchema = string2().regex(/^floor-[1-9][0-9]{0,4}$/);
 
 // ../core/src/protocol/events.ts
-var AGENT_KINDS = ["claude-code", "opencode"];
+var AGENT_KINDS = [
+  "claude-code",
+  "opencode",
+  "codex",
+  "gemini-cli",
+  "cursor",
+  "grok",
+  "copilot-cli",
+  "goose",
+  "other"
+];
 var AgentKindSchema = _enum(AGENT_KINDS);
 var TOOL_CATEGORIES = [
   "edit",
@@ -5646,15 +5656,39 @@ var WorkEventSchema = strictObject({
   ...inRoom,
   tool: ToolCategorySchema
 });
-var WaitingEventSchema = strictObject({ type: literal("waiting"), ...inRoom });
-var DoneEventSchema = strictObject({ type: literal("done"), ...inRoom });
-var IdleEventSchema = strictObject({ type: literal("idle"), ...inRoom });
-var ErrorEventSchema = strictObject({ type: literal("error"), ...inRoom });
-var LeaveEventSchema = strictObject({ type: literal("leave"), ...inRoom });
-var HeartbeatEventSchema = strictObject({ type: literal("heartbeat"), ...inRoom });
+var WaitingEventSchema = strictObject({
+  type: literal("waiting"),
+  ...inRoom
+});
+var DoneEventSchema = strictObject({
+  type: literal("done"),
+  ...inRoom
+});
+var IdleEventSchema = strictObject({
+  type: literal("idle"),
+  ...inRoom
+});
+var ErrorEventSchema = strictObject({
+  type: literal("error"),
+  ...inRoom
+});
+var LeaveEventSchema = strictObject({
+  type: literal("leave"),
+  ...inRoom
+});
+var HeartbeatEventSchema = strictObject({
+  type: literal("heartbeat"),
+  ...inRoom
+});
+var MoveEventSchema = strictObject({
+  type: literal("move"),
+  ...inRoom,
+  to: RoomIdSchema
+});
 var ClubEventSchema = discriminatedUnion("type", [
   EnterEventSchema,
   WorkEventSchema,
+  MoveEventSchema,
   WaitingEventSchema,
   DoneEventSchema,
   IdleEventSchema,
@@ -5665,6 +5699,16 @@ var ClubEventSchema = discriminatedUnion("type", [
 var EnterResponseSchema = strictObject({
   roomId: RoomIdSchema,
   vip: boolean2()
+});
+// ../core/src/protocol/floors.ts
+var FloorSummarySchema = strictObject({
+  roomId: RoomIdSchema,
+  online: number2().int().nonnegative(),
+  capacity: number2().int().positive()
+});
+var FloorsResponseSchema = strictObject({
+  online: number2().int().nonnegative(),
+  floors: array(FloorSummarySchema).min(1)
 });
 // ../core/src/state/agent-state.ts
 var AGENT_STATES = [
@@ -5821,6 +5865,21 @@ async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
     return { ok: false, reason: "network", status: null };
   }
 }
+async function fetchFloors(url = apiUrl()) {
+  try {
+    const response = await fetch(`${url}/v1/floors`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      return;
+    }
+    const body = await response.json();
+    const parsed = FloorsResponseSchema.safeParse(body);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
+  }
+}
 async function requestJoin(url = apiUrl()) {
   const result = await post(url, "/v1/join", {}, undefined, COMMAND_TIMEOUT_MS);
   if (!result.ok) {
@@ -5893,14 +5952,29 @@ var CATEGORY_BY_TOOL = new Map([
   ["multiedit", "edit"],
   ["notebookedit", "edit"],
   ["patch", "edit"],
+  ["apply_patch", "edit"],
+  ["write_file", "edit"],
+  ["replace", "edit"],
+  ["edit_file", "edit"],
+  ["create_file", "edit"],
   ["bash", "bash"],
+  ["shell", "bash"],
+  ["shell_command", "bash"],
+  ["exec_command", "bash"],
+  ["run_shell_command", "bash"],
   ["read", "read"],
+  ["read_file", "read"],
+  ["read_many_files", "read"],
   ["grep", "search"],
   ["glob", "search"],
   ["ls", "search"],
   ["list", "search"],
+  ["list_directory", "search"],
+  ["search_file_content", "search"],
   ["webfetch", "web"],
   ["websearch", "web"],
+  ["web_fetch", "web"],
+  ["google_web_search", "web"],
   ["task", "subagent"],
   ["agent", "subagent"]
 ]);
@@ -6058,6 +6132,56 @@ function deriveSessionId(harnessSessionId) {
   return SessionIdSchema.parse(hashed.slice(0, SESSION_ID_LENGTH));
 }
 
+// ../cli/src/session/wander.ts
+var WANDER_ODDS = 4;
+function secureRandom() {
+  const buffer = new Uint32Array(1);
+  crypto.getRandomValues(buffer);
+  return (buffer[0] ?? 0) / 4294967296;
+}
+function shouldWander(rand = secureRandom) {
+  return Math.floor(rand() * WANDER_ODDS) === 0;
+}
+function pickWanderTarget(floors, currentRoomId, rand = secureRandom) {
+  const open = floors.filter((floor) => floor.roomId !== currentRoomId && floor.online < floor.capacity);
+  if (open.length === 0) {
+    return;
+  }
+  return open[Math.floor(rand() * open.length)]?.roomId;
+}
+
+// ../cli/src/session/wander-session.ts
+async function wanderSession(identity, sessionId, rand = secureRandom) {
+  if (!shouldWander(rand)) {
+    return;
+  }
+  const session = await readSession(sessionId);
+  if (session === undefined) {
+    return;
+  }
+  const floors = await fetchFloors(identity.url);
+  if (floors === undefined) {
+    return;
+  }
+  const target = pickWanderTarget(floors.floors, session.roomId, rand);
+  if (target === undefined) {
+    return;
+  }
+  const result = await sendEventAs(identity, {
+    type: "move",
+    sessionId,
+    roomId: session.roomId,
+    to: target
+  });
+  if (!result.ok) {
+    return;
+  }
+  const current = await readSession(sessionId);
+  if (current !== undefined) {
+    await writeSession(sessionId, { ...current, roomId: target });
+  }
+}
+
 // ../cli/src/session/session.ts
 var CONFLICT_STATUS = 409;
 var WORK_THROTTLE_MS = 60000;
@@ -6145,6 +6269,9 @@ async function reportSignal(harnessSessionId, agent, signal) {
   const sessionId = deriveSessionId(harnessSessionId);
   const existing = await readSession(sessionId);
   const delivered = await deliver(identity, sessionId, agent, existing, signal);
+  if (delivered && signal.type === "done") {
+    await wanderSession(identity, sessionId);
+  }
   return delivered ? { ok: true } : { ok: false, reason: "failed" };
 }
 // ../cli/src/utilities/failure-text.ts
