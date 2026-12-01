@@ -15,7 +15,34 @@ const STAR: readonly string[] = [
   "..o.o..",
 ];
 
-export function momentPixels(kind: MomentKind): Pixels {
+const NOTE: readonly string[] = ["..oo", "..oNo", "..o.o", "ooo.o", "oNNoo", ".oo.."];
+
+const SPARK: readonly string[] = ["..o..", ".oYo.", "oYYYo", ".oYo.", "..o.."];
+
+const CONFETTI: readonly string[] = ["oo", "CC"];
+
+export type EmoteKind = "heart" | "note" | "spark" | "confetti-magenta" | "confetti-cyan";
+
+export function emotePixels(kind: EmoteKind): Pixels {
+  switch (kind) {
+    case "heart":
+      return Pixels.fromGrid(HEART, { o: COLOR.ink, R: COLOR.magenta });
+    case "note":
+      return Pixels.fromGrid(NOTE, { o: COLOR.ink, N: COLOR.cyan });
+    case "spark":
+      return Pixels.fromGrid(SPARK, { o: COLOR.ink, Y: COLOR.strobe });
+    case "confetti-magenta":
+      return Pixels.fromGrid(CONFETTI, { o: COLOR.magenta, C: COLOR.magenta });
+    case "confetti-cyan":
+      return Pixels.fromGrid(CONFETTI, { o: COLOR.cyan, C: COLOR.cyan });
+    default: {
+      const unhandled: never = kind;
+      throw new Error(`Unhandled emote: ${String(unhandled)}`);
+    }
+  }
+}
+
+export function momentPixels(kind: MomentKind): Pixels | null {
   switch (kind) {
     case "pair":
       return Pixels.fromGrid(HEART, { o: COLOR.ink, R: COLOR.magenta });
@@ -23,6 +50,14 @@ export function momentPixels(kind: MomentKind): Pixels {
       return Pixels.fromGrid(STAR, { o: COLOR.ink, Y: COLOR.amber });
     case "wave":
       return bubblePixels("HI");
+    case "celebrate":
+      return Pixels.fromGrid(STAR, { o: COLOR.ink, Y: COLOR.cyan });
+    case "stumble":
+      return bubblePixels("OOPS");
+    case "sip":
+    case "look":
+    case "stretch":
+      return null;
     default: {
       const unhandled: never = kind;
       throw new Error(`Unhandled moment: ${String(unhandled)}`);

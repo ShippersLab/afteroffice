@@ -2,7 +2,10 @@ import type { AgentState, LiveMessage } from "@afteroffice/core";
 import { Application, type Ticker } from "pixi.js";
 import "pixi.js/unsafe-eval";
 import { AgentLayer } from "../agents/agent-layer";
-import { buildScene } from "../scene/scene-builder";
+import { EmoteLayer } from "../agents/emote-layer";
+import { layoutForRoom, MAIN_LAYOUT } from "../layouts/catalog";
+import type { ClubLayout } from "../layouts/types";
+import { buildScene, type ClubScene } from "../scene/scene-builder";
 import { loadSponsorLogos } from "../scene/sponsor-logo";
 import { COLOR } from "../sprites/palette";
 import { releaseTextures, retainTextures } from "../sprites/textures";
@@ -67,12 +70,7 @@ export async function mountClub(
   retainTextures();
   const { viewport, dispose } = createViewport(app, reducedMotion, wheelScope);
   const logos = await loadSponsorLogos();
-  const scene = buildScene(options.onNavigate, logos);
-  scene.root.position.set(WORLD_ORIGIN.x, WORLD_ORIGIN.y);
-  viewport.addChild(scene.root);
-  app.stage.addChild(viewport);
-
-  const model = createModel();
+  let model = createModel(MAIN_LAYOUT);
   let hoveredId = "";
   let selectedId = "";
   let selectedKey = "";
@@ -81,12 +79,12 @@ export async function mountClub(
     selectedKey = "";
     layer.setSelected(id);
   };
-  const layer: AgentLayer = new AgentLayer(scene.things, scene.overlay, {
-    hover: (id, over) => {
+  const handlers = {
+    hover: (id: string, over: boolean): void => {
       hoveredId = over ? id : hoveredId === id ? "" : hoveredId;
       layer.setHovered(hoveredId);
     },
-    select: (id) => {
+    select: (id: string): void => {
       if (selectedId === id) {
         select("");
         options.onSelectAgent?.(null);
@@ -94,9 +92,43 @@ export async function mountClub(
       }
       select(id);
     },
-  });
+  };
+  const stage = (
+    layout: ClubLayout,
+  ): { scene: ClubScene; layer: AgentLayer; emotes: EmoteLayer } => {
+    const built = buildScene(layout, options.onNavigate, logos);
+    built.root.position.set(WORLD_ORIGIN.x, WORLD_ORIGIN.y);
+    viewport.addChild(built.root);
+    return {
+      scene: built,
+      layer: new AgentLayer(built.things, built.overlay, handlers),
+      emotes: new EmoteLayer(built.overlay),
+    };
+  };
+  const first = stage(MAIN_LAYOUT);
+  let scene = first.scene;
+  let layer = first.layer;
+  let emotes = first.emotes;
+  app.stage.addChild(viewport);
   let clock = 0;
   let destroyed = false;
+
+  const switchLayout = (layout: ClubLayout): void => {
+    emotes.destroy();
+    layer.destroy();
+    viewport.removeChild(scene.root);
+    scene.root.destroy({ children: true });
+    const next = stage(layout);
+    scene = next.scene;
+    layer = next.layer;
+    emotes = next.emotes;
+    model = createModel(layout);
+    hoveredId = "";
+    if (selectedId !== "") {
+      select("");
+      options.onSelectAgent?.(null);
+    }
+  };
 
   const announceSelection = (): void => {
     if (selectedId === "") {
@@ -128,15 +160,23 @@ export async function mountClub(
     tickModel(model, dt);
     scene.fx.update(clock, reducedMotion);
     layer.sync(model, clock, reducedMotion);
+    emotes.sync(model, clock, dt, reducedMotion);
     announceSelection();
   };
   app.ticker.add(onTick);
 
   return {
     apply(message) {
-      if (!destroyed) {
-        applyMessage(model, message);
+      if (destroyed) {
+        return;
       }
+      if (message.type === "snapshot") {
+        const layout = layoutForRoom(message.roomId);
+        if (layout.id !== model.layout.id) {
+          switchLayout(layout);
+        }
+      }
+      applyMessage(model, message);
     },
     clearSelection() {
       select("");
@@ -155,6 +195,7 @@ export async function mountClub(
       for (const restoreScrollStyle of restoreScrollStyles) {
         restoreScrollStyle();
       }
+      emotes.destroy();
       layer.destroy();
       app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true });
       releaseTextures();

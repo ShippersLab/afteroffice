@@ -1,7 +1,8 @@
 import type { Graphics, Sprite, Texture } from "pixi.js";
-import { TILE_H } from "../mathematics/iso";
-import { COLOR } from "../sprites/palette";
-import { DANCE_RECT, GRID_SIZE } from "../state/layout";
+import { GRID_SIZE } from "../layouts/geometry";
+import type { ClubLayout } from "../layouts/types";
+import { TILE_H, tileToScreen } from "../mathematics/iso";
+
 import { BEAT_MS, type PartyFx } from "./party-fx";
 
 const FLOOR_Y = ((GRID_SIZE - 1) * TILE_H) / 2;
@@ -11,7 +12,13 @@ const BEAM_X = 340;
 const BEAM_Y = 180;
 
 export const FLOOR_CENTER = { x: 0, y: FLOOR_Y };
-export const BALL_POSITION = { x: 0, y: FLOOR_Y - 180 };
+const BALL_RISE = 190;
+
+export function ballPositionFor(layout: ClubLayout): { x: number; y: number } {
+  const { dance } = layout;
+  const center = tileToScreen(dance.x + dance.w / 2, dance.y + dance.h / 2);
+  return { x: center.x, y: center.y - BALL_RISE };
+}
 
 export type GlowTile = {
   readonly sprite: Sprite;
@@ -27,13 +34,14 @@ export type FxParts = {
   readonly ball: Sprite;
   readonly ballFrames: readonly [Texture, Texture];
   readonly party: PartyFx;
+  readonly beamColors: readonly [number, number];
+  readonly danceCenter: { readonly x: number; readonly y: number };
 };
 
 const BEAM_MS = 7000;
 const RIPPLE_BEATS = 8;
 const RIPPLE_REACH = 8;
 const RIPPLE_WIDTH = 1.5;
-const DANCE_CENTER = { x: DANCE_RECT.x + DANCE_RECT.w / 2, y: DANCE_RECT.y + DANCE_RECT.h / 2 };
 const BEAM_COUNT = 4;
 
 export class SceneFx {
@@ -60,7 +68,8 @@ export class SceneFx {
     const checker = Math.floor(t / (BEAT_MS * 2)) % 2;
     for (const tile of this.parts.glowTiles) {
       const base = reducedMotion ? 0.2 : tile.parity === checker ? 0.3 : 0.12;
-      const distance = Math.hypot(tile.x + 0.5 - DANCE_CENTER.x, tile.y + 0.5 - DANCE_CENTER.y);
+      const center = this.parts.danceCenter;
+      const distance = Math.hypot(tile.x + 0.5 - center.x, tile.y + 0.5 - center.y);
       const hit = reducedMotion ? 0 : Math.max(0, 1 - Math.abs(distance - radius) / RIPPLE_WIDTH);
       const alpha = Math.round((base + 0.3 * hit) * 20) / 20;
       if (tile.sprite.alpha !== alpha) {
@@ -90,8 +99,11 @@ export class SceneFx {
       const angle = sweep + (i * Math.PI * 2) / BEAM_COUNT;
       const a = this.floorPoint(angle);
       const b = this.floorPoint(angle + 0.32);
-      const style = { color: i % 2 === 0 ? COLOR.magenta : COLOR.cyan, alpha: 0.1 };
-      beams.poly([BALL_POSITION.x, BALL_POSITION.y, a.x, a.y, b.x, b.y]);
+      const style = {
+        color: i % 2 === 0 ? this.parts.beamColors[0] : this.parts.beamColors[1],
+        alpha: 0.1,
+      };
+      beams.poly([this.parts.ball.x, this.parts.ball.y, a.x, a.y, b.x, b.y]);
       beams.setFillStyle(style);
       beams.fill();
     }

@@ -54,3 +54,47 @@ export function doorPixels(): Pixels {
   drawText(pixels, "ENTER", 2, 3, COLOR.ink);
   return pixels;
 }
+
+const PLANT: readonly string[] = [
+  "..g.G.g..",
+  ".gGgGgGg.",
+  "gGgGGGgGg",
+  ".gGGgGGg.",
+  "..gGGGg..",
+  "...ddd...",
+  "..dPPPd..",
+  "..dPPPd..",
+  "...ddd...",
+];
+
+export function plantPixels(): Pixels {
+  return Pixels.fromGrid(PLANT, {
+    g: 0x2f9d52,
+    G: COLOR.laser,
+    d: COLOR.ink,
+    P: 0xb02a74,
+  });
+}
+
+export function vipSignPixels(): Pixels {
+  const pixels = new Pixels(21, 14);
+  pixels.fillRect(0, 0, 21, 10, COLOR.ink);
+  pixels.fillRect(1, 1, 19, 8, COLOR.amber);
+  drawText(pixels, "VIP", 4, 2, COLOR.ink);
+  pixels.fillRect(10, 10, 2, 4, COLOR.ink);
+  return pixels;
+}
+
+export function stringLightsPixels(direction: "down-right" | "down-left"): Pixels {
+  const pixels = new Pixels(41, 27);
+  for (let x = 0; x <= 40; x += 1) {
+    const y = Math.floor(x / 2) + Math.round(Math.sin((x / 40) * Math.PI) * 4);
+    const px = direction === "down-right" ? x : 40 - x;
+    pixels.set(px, y, COLOR.line);
+    if (x % 10 === 5) {
+      pixels.fillRect(px - 1, y + 1, 3, 3, COLOR.amber);
+      pixels.set(px, y + 2, COLOR.ivory);
+    }
+  }
+  return pixels;
+}

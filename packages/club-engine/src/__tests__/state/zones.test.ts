@@ -1,8 +1,9 @@
 import { AGENT_STATES } from "@afteroffice/core";
 import { describe, expect, it } from "vitest";
+import { MAIN_LAYOUT } from "../../layouts/catalog";
 import { createRng } from "../../mathematics/rng";
 import { isWalkable } from "../../state/layout";
-import { canWander, pickTile, ZONE_TILES, zoneForState } from "../../state/zones";
+import { canWander, pickTile, zoneForState } from "../../state/zones";
 
 describe("zones", () => {
   it("maps every state to a zone", () => {
@@ -23,19 +24,19 @@ describe("zones", () => {
   });
 
   it("has walkable tiles and VIP capacity of 12", () => {
-    for (const tiles of Object.values(ZONE_TILES)) {
+    for (const tiles of Object.values(MAIN_LAYOUT.zoneTiles)) {
       expect(tiles.length).toBeGreaterThan(0);
-      expect(tiles.every(isWalkable)).toBe(true);
+      expect(tiles.every((tile) => isWalkable(MAIN_LAYOUT, tile))).toBe(true);
     }
-    expect(ZONE_TILES.vip).toHaveLength(12);
+    expect(MAIN_LAYOUT.zoneTiles.vip).toHaveLength(12);
   });
 
   it("picks free tiles and falls back when a zone is full", () => {
     const rng = createRng(7);
-    const taken = new Set(ZONE_TILES.dj.map((tile) => `${tile.x},${tile.y}`));
-    const tile = pickTile("dj", taken, rng);
+    const taken = new Set(MAIN_LAYOUT.zoneTiles.dj.map((tile) => `${tile.x},${tile.y}`));
+    const tile = pickTile(MAIN_LAYOUT, "dj", taken, rng);
     expect(taken.has(`${tile.x},${tile.y}`)).toBe(false);
-    expect(canWander("dance")).toBe(true);
-    expect(canWander("dj")).toBe(false);
+    expect(canWander(MAIN_LAYOUT, "dance")).toBe(true);
+    expect(canWander(MAIN_LAYOUT, "dj")).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { Container } from "pixi.js";
-import type { ClubModel } from "../state/club-model";
+import { type ClubModel, isListed } from "../state/club-model";
 import { AgentView, type AgentViewHandlers } from "./agent-view";
 
 export class AgentLayer {
@@ -45,8 +45,8 @@ export class AgentLayer {
         view.bind(agent);
         this.active.set(agent.id, view);
       }
-      view.hovered = agent.id === this.hoveredId;
-      view.selected = agent.id === this.selectedId;
+      view.hovered = agent.id === this.hoveredId && isListed(agent);
+      view.selected = agent.id === this.selectedId && isListed(agent);
       view.update(agent, timeMs, reducedMotion);
     }
   }

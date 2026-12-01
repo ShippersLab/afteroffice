@@ -1,20 +1,21 @@
 import { type Container, Graphics, Sprite, type Texture } from "pixi.js";
+import { EQUALIZER_U } from "../layouts/geometry";
+import type { ClubLayout } from "../layouts/types";
 import { tileToScreen } from "../mathematics/iso";
 import { COLOR } from "../sprites/palette";
 import { scaled } from "../sprites/pixels";
 import { cachedTexture } from "../sprites/textures";
-import { ZONE_RECTS } from "../state/layout";
 import { discPixels, glowTile } from "./floor-art";
 import { dotPixels, EQ_FRAMES, EQ_H, equalizerPixels } from "./party-art";
 import { PartyFx } from "./party-fx";
 import { FLOOR_CENTER } from "./scene-fx";
 
 const SPARKLE_COUNT = 22;
-const EQ_U = 8.3;
 const EQ_LIFT = 100;
 const EQ_SCALE = 3;
 
 export type PartyLayers = {
+  readonly layout: ClubLayout;
   readonly back: Container;
   readonly glow: Container;
   readonly top: Container;
@@ -28,7 +29,7 @@ function placed(texture: Texture, x: number, y: number): Sprite {
   return result;
 }
 
-function buildEqualizer(back: Container): { sprite: Sprite; frames: Texture[] } {
+function buildEqualizer(back: Container, u: number): { sprite: Sprite; frames: Texture[] } {
   const frames = Array.from({ length: EQ_FRAMES }, (_, index) =>
     cachedTexture(`eq-${index}`, () => scaled(equalizerPixels(index), EQ_SCALE, -0.5)),
   );
@@ -36,7 +37,7 @@ function buildEqualizer(back: Container): { sprite: Sprite; frames: Texture[] } 
   if (!first) {
     throw new Error("Equalizer frames missing");
   }
-  const sprite = placed(first, -EQ_U * 40, EQ_U * 20 - EQ_LIFT - (EQ_H * EQ_SCALE) / 2);
+  const sprite = placed(first, -u * 40, u * 20 - EQ_LIFT - (EQ_H * EQ_SCALE) / 2);
   back.addChild(sprite);
   return { sprite, frames };
 }
@@ -52,22 +53,18 @@ function buildSpeakerPulses(glow: Container, speakers: PartyLayers["speakers"]):
   });
 }
 
-function buildBarGlow(glow: Container): Sprite[] {
-  const texture = cachedTexture("glow-a", () => glowTile(COLOR.amber));
-  const bar = ZONE_RECTS.bar[0];
-  const sprites: Sprite[] = [];
-  for (let row = bar.y; row <= bar.y + 1; row += 1) {
-    for (let x = bar.x; x < bar.x + bar.w; x += 1) {
-      const origin = tileToScreen(x, row);
-      const sprite = new Sprite(texture);
-      sprite.anchor.set(0.5, 0);
-      sprite.position.set(origin.x, origin.y);
-      sprite.blendMode = "add";
-      glow.addChild(sprite);
-      sprites.push(sprite);
-    }
-  }
-  return sprites;
+function buildBarGlow(glow: Container, layout: ClubLayout): Sprite[] {
+  const color = layout.mood.barGlow;
+  const texture = cachedTexture(`glow-${color.toString(16)}`, () => glowTile(color));
+  return layout.barGlow.map((tile) => {
+    const origin = tileToScreen(tile.x, tile.y);
+    const sprite = new Sprite(texture);
+    sprite.anchor.set(0.5, 0);
+    sprite.position.set(origin.x, origin.y);
+    sprite.blendMode = "add";
+    glow.addChild(sprite);
+    return sprite;
+  });
 }
 
 function buildSparkles(top: Container): Sprite[] {
@@ -84,13 +81,17 @@ function buildSparkles(top: Container): Sprite[] {
 export function buildParty(layers: PartyLayers): PartyFx {
   const trim = new Graphics();
   layers.back.addChild(trim);
-  const equalizer = buildEqualizer(layers.back);
+  const equalizer =
+    layers.layout.wall === "speakers"
+      ? buildEqualizer(layers.back, layers.layout.equalizerU ?? EQUALIZER_U)
+      : null;
   return new PartyFx({
-    equalizer: equalizer.sprite,
-    equalizerFrames: equalizer.frames,
+    equalizer: equalizer?.sprite ?? null,
+    equalizerFrames: equalizer?.frames ?? [],
+    trimColors: layers.layout.mood.trim,
     trim,
     speakerPulses: buildSpeakerPulses(layers.glow, layers.speakers),
-    barGlow: buildBarGlow(layers.glow),
+    barGlow: buildBarGlow(layers.glow, layers.layout),
     sparkles: buildSparkles(layers.top),
     sparkleOrigin: { x: FLOOR_CENTER.x, y: FLOOR_CENTER.y + 90 },
   });

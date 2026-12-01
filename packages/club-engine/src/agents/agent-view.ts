@@ -13,7 +13,8 @@ import { COLOR } from "../sprites/palette";
 import { drawText } from "../sprites/pixel-font";
 import { Pixels } from "../sprites/pixels";
 import { cachedTexture, toTexture } from "../sprites/textures";
-import type { AgentModel } from "../state/club-model";
+import { bubbleAlpha } from "../state/bubble-queue";
+import { type AgentModel, isListed } from "../state/club-model";
 import type { MomentKind } from "../state/social";
 import { type Appearance, appearanceFor, poseForState, seatOffset } from "./agent-appearance";
 import { depthFor, feetPosition, hopOffset } from "./movement";
@@ -53,11 +54,41 @@ function momentHop(kind: MomentKind, timeMs: number, parity: number): number {
       return (Math.floor(timeMs / 540) + parity) % 2 === 0 ? 0 : 3;
     case "wave":
       return Math.floor(timeMs / 360) % 2 === 0 ? 0 : 2;
+    case "celebrate":
+      return Math.floor(timeMs / 200) % 2 === 0 ? 0 : 8;
+    case "stretch":
+      return Math.floor(timeMs / 400) % 2 === 0 ? 0 : 2;
+    case "sip":
+    case "look":
+      return 0;
+    case "stumble":
+      return Math.floor(timeMs / 120) % 2 === 0 ? 0 : 2;
     default: {
       const unhandled: never = kind;
       throw new Error(`Unhandled moment: ${String(unhandled)}`);
     }
   }
+}
+
+const DANCE_BEAT_MS = [250, 170, 330] as const;
+
+function danceBeat(agentId: string): number {
+  return DANCE_BEAT_MS[hashString(agentId) % DANCE_BEAT_MS.length] ?? 250;
+}
+
+function facingFor(agent: AgentModel, timeMs: number, variant: number, previous: number): number {
+  const next = agent.path[0];
+  if (next) {
+    const dx = next.x - agent.tile.x - (next.y - agent.tile.y);
+    return dx === 0 ? previous : dx > 0 ? 1 : -1;
+  }
+  if (agent.moment?.kind === "look") {
+    return Math.floor(timeMs / 700) % 2 === 0 ? 1 : -1;
+  }
+  if (agent.shown === "dancing" && variant === 2) {
+    return Math.floor(timeMs / 1000) % 2 === 0 ? 1 : -1;
+  }
+  return previous;
 }
 
 export class AgentView {
@@ -71,7 +102,10 @@ export class AgentView {
   private ringLevel = 0;
   private lastTime = 0;
   private parity = 0;
+  private facing = 1;
+  private beat = 250;
   private badgeKind: MomentKind | null = null;
+  private badgeArt = false;
   private pressed: { x: number; y: number } | null = null;
   private readonly shadow = new Sprite();
   private readonly puddle = new Sprite();
@@ -141,6 +175,8 @@ export class AgentView {
   bind(agent: AgentModel): void {
     this.agentId = agent.id;
     this.parity = hashString(agent.id) & 1;
+    this.beat = danceBeat(agent.id);
+    this.facing = 1;
     this.hovered = false;
     this.selected = false;
     this.look = appearanceFor(agent.id);
@@ -180,12 +216,28 @@ export class AgentView {
     const feet = feetPosition(agent);
     const walking = agent.path.length > 0;
     const pose: AgentPose = walking || agent.leaving ? "stand" : poseForState(agent.shown);
-    const frame = !reducedMotion && pose === "dance" ? Math.floor(timeMs / 250) % 2 : 0;
+    const frame = !reducedMotion && pose === "dance" ? Math.floor(timeMs / this.beat) % 2 : 0;
     const breath =
       !reducedMotion && !walking && pose !== "dance" ? Math.floor(timeMs / 1000) % 2 : 0;
     const moment = walking ? null : agent.moment;
     const hop = moment && !reducedMotion ? momentHop(moment.kind, timeMs, this.parity) : 0;
-    const lift = walking ? hopOffset(agent) : seatOffset(agent.shown, agent.vip) - breath - hop;
+    const tap =
+      !reducedMotion && !walking && pose === "door" ? (Math.floor(timeMs / 350) % 2) * 2 : 0;
+    const lift = walking
+      ? hopOffset(agent)
+      : seatOffset(agent.shown, agent.vip) - breath - hop - tap;
+    this.facing = reducedMotion
+      ? 1
+      : facingFor(agent, timeMs, hashString(agent.id) % 3, this.facing);
+    this.figure.eventMode = isListed(agent) ? "static" : "none";
+    this.figure.scale.x = AGENT_SCALE * this.facing;
+    const wobble =
+      !reducedMotion && moment?.kind === "stumble"
+        ? Math.floor(timeMs / 90) % 2 === 0
+          ? -3
+          : 3
+        : 0;
+    this.figure.x = wobble;
     this.figure.texture = agentTexture(this.look, pose, frame);
     this.body.position.set(feet.x, feet.y);
     this.body.zIndex = depthFor(agent);
@@ -226,8 +278,16 @@ export class AgentView {
     }
     if (moment.kind !== this.badgeKind) {
       this.badgeKind = moment.kind;
-      this.badge.texture = cachedTexture(`moment-${moment.kind}`, () => momentPixels(moment.kind));
-      this.badge.scale.set(moment.kind === "wave" ? 2 : 3);
+      const art = momentPixels(moment.kind);
+      this.badgeArt = art !== null;
+      if (art) {
+        this.badge.texture = cachedTexture(`moment-${moment.kind}`, () => art);
+        this.badge.scale.set(moment.kind === "wave" || moment.kind === "stumble" ? 2 : 3);
+      }
+    }
+    if (!this.badgeArt) {
+      this.badge.visible = false;
+      return;
     }
     const bob = reducedMotion ? 0 : (Math.floor(timeMs / 400) % 2) * 3;
     this.badge.visible = true;
@@ -258,6 +318,7 @@ export class AgentView {
     this.label.position.set(x, top - 2);
     this.label.alpha = (this.hovered || this.selected ? 1 : 0.9) * agent.fade;
     this.syncBubble(agent);
+    this.fadeBubble(agent);
     this.bubble.position.set(x, top - 24);
   }
 
@@ -274,6 +335,10 @@ export class AgentView {
     this.bubbleTexture = toTexture(bubblePixels(text));
     this.bubble.texture = this.bubbleTexture;
     this.bubble.visible = true;
+  }
+
+  private fadeBubble(agent: AgentModel): void {
+    this.bubble.alpha = agent.bubble ? bubbleAlpha(agent.bubble) * agent.fade : 0;
   }
 
   private clearBubble(): void {

@@ -1,8 +1,9 @@
 import type { LiveMessage, PublicAgent } from "@afteroffice/core";
 import { describe, expect, it } from "vitest";
-import { applyMessage, BUBBLE_MS, createModel, tickModel } from "../../state/club-model";
-import { DOOR_TILE } from "../../state/layout";
-import { ZONE_TILES } from "../../state/zones";
+import { MAIN_LAYOUT } from "../../layouts/catalog";
+import { BUBBLE_MS } from "../../state/bubble-queue";
+import { applyMessage, createModel, isListed, takenTiles, tickModel } from "../../state/club-model";
+import type { ZoneId } from "../../state/zones";
 
 function agent(id: string, overrides: Partial<PublicAgent> = {}): PublicAgent {
   return {
@@ -18,8 +19,8 @@ function agent(id: string, overrides: Partial<PublicAgent> = {}): PublicAgent {
 const ID_A = "aaaaaaaaaaaa";
 const ID_B = "bbbbbbbbbbbb";
 
-function inZone(zone: keyof typeof ZONE_TILES, tile: { x: number; y: number }): boolean {
-  return ZONE_TILES[zone].some((t) => t.x === tile.x && t.y === tile.y);
+function inZone(zone: ZoneId, tile: { x: number; y: number }): boolean {
+  return MAIN_LAYOUT.zoneTiles[zone].some((t) => t.x === tile.x && t.y === tile.y);
 }
 
 describe("club model", () => {
@@ -33,8 +34,8 @@ describe("club model", () => {
     };
     applyMessage(model, message);
     expect(model.agents.size).toBe(2);
-    expect(inZone("dance", model.agents.get(ID_A)?.tile ?? DOOR_TILE)).toBe(true);
-    expect(inZone("bar", model.agents.get(ID_B)?.tile ?? DOOR_TILE)).toBe(true);
+    expect(inZone("dance", model.agents.get(ID_A)?.tile ?? MAIN_LAYOUT.door)).toBe(true);
+    expect(inZone("bar", model.agents.get(ID_B)?.tile ?? MAIN_LAYOUT.door)).toBe(true);
     expect(model.agents.get(ID_A)?.path).toEqual([]);
   });
 
@@ -49,7 +50,7 @@ describe("club model", () => {
     const model = createModel();
     applyMessage(model, { type: "agent-entered", agent: agent(ID_A) });
     const entered = model.agents.get(ID_A);
-    expect(entered?.tile).toEqual(DOOR_TILE);
+    expect(entered?.tile).toEqual(MAIN_LAYOUT.door);
     expect(entered?.path.length).toBeGreaterThan(0);
     for (let i = 0; i < 200; i += 1) {
       tickModel(model, 100);
@@ -117,6 +118,76 @@ describe("club model", () => {
       tickModel(model, 100);
     }
     expect(model.agents.size).toBe(80);
+  });
+});
+
+describe("leave and enter transitions", () => {
+  it("does not animate a snapshot", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    const placed = model.agents.get(ID_A);
+    const tile = placed?.tile;
+    tickModel(model, 100);
+    expect(model.agents.get(ID_A)?.path).toEqual([]);
+    expect(model.agents.get(ID_A)?.tile).toEqual(tile);
+  });
+
+  it("unlists a leaving agent and frees its tile for others", () => {
+    const model = createModel();
+    applyMessage(model, {
+      type: "snapshot",
+      roomId: "floor-1",
+      online: 2,
+      agents: [agent(ID_A), agent(ID_B)],
+    });
+    applyMessage(model, { type: "agent-left", id: ID_A });
+    const leaving = model.agents.get(ID_A);
+    expect(leaving && isListed(leaving)).toBe(false);
+    const blocked = model.agents.get(ID_B);
+    expect(blocked && takenTiles(model, ID_B).has(`${leaving?.tile.x},${leaving?.tile.y}`)).toBe(
+      false,
+    );
+  });
+
+  it("keeps a leaving agent heading to the door when its state changes", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    applyMessage(model, { type: "agent-left", id: ID_A });
+    applyMessage(model, { type: "agent-changed", id: ID_A, state: "asleep-on-the-sofa" });
+    const walking = model.agents.get(ID_A);
+    expect(walking?.path[walking.path.length - 1]).toEqual(MAIN_LAYOUT.door);
+    expect(walking?.zone).toBe("dance");
+  });
+
+  it("walks to the door before the fade removes the agent", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    applyMessage(model, { type: "agent-left", id: ID_A });
+    for (let i = 0; i < 300 && (model.agents.get(ID_A)?.path.length ?? 0) > 0; i += 1) {
+      tickModel(model, 100);
+    }
+    expect(model.agents.get(ID_A)?.tile).toEqual(MAIN_LAYOUT.door);
+    expect(model.agents.get(ID_A)?.fade).toBe(1);
+    expect(tickModel(model, 100)).toEqual([]);
+    expect(model.agents.get(ID_A)?.fade).toBeLessThan(1);
+  });
+
+  it("drops bubbles and queued bubbles once an agent leaves", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    applyMessage(model, { type: "bubble", id: ID_A, text: "one" });
+    applyMessage(model, { type: "bubble", id: ID_A, text: "two" });
+    applyMessage(model, { type: "agent-left", id: ID_A });
+    applyMessage(model, { type: "bubble", id: ID_A, text: "three" });
+    expect(model.agents.get(ID_A)?.bubbleQueue).toEqual([]);
+    expect(model.agents.get(ID_A)?.bubble?.text).toBe("one");
+  });
+
+  it("shows an entering agent at the door, not in its zone", () => {
+    const model = createModel();
+    applyMessage(model, { type: "agent-entered", agent: agent(ID_A) });
+    expect(model.agents.get(ID_A)?.tile).toEqual(MAIN_LAYOUT.door);
+    expect(model.agents.size).toBe(1);
   });
 });
 

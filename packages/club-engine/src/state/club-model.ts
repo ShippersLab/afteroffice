@@ -1,19 +1,20 @@
 import type { AgentState, LiveMessage, PublicAgent } from "@afteroffice/core";
+import { MAIN_LAYOUT } from "../layouts/catalog";
+import type { ClubLayout } from "../layouts/types";
 import { sameTile, type Tile, tileKey } from "../mathematics/iso";
 import { findPath } from "../mathematics/pathing";
 import { createRng, hashString, type Rng } from "../mathematics/rng";
-import { DOOR_TILE } from "./layout";
+import { type Bubble, enqueueBubble, tickBubbles } from "./bubble-queue";
 import { rulesFor } from "./path-rules";
-import { greetNewcomer, type Moment, tickSocial } from "./social";
-import { canWander, pickTile, ZONE_TILES, type ZoneId, zoneForState } from "./zones";
+import { greetNewcomer, type Moment, type MomentKind, startMoment, tickSocial } from "./social";
+import { canWander, pickTile, type ZoneId, zoneForState } from "./zones";
 
 export const STEP_MS = 320;
-export const BUBBLE_MS = 4000;
 export const FADE_MS = 600;
+export const GESTURE_MIN_MS = 5000;
+export const GESTURE_MAX_MS = 12000;
 export const WANDER_MIN_MS = 3000;
 export const WANDER_MAX_MS = 8000;
-
-export type Bubble = { readonly text: string; ttl: number };
 
 export type AgentModel = {
   readonly id: string;
@@ -28,6 +29,9 @@ export type AgentModel = {
   progress: number;
   wanderIn: number;
   bubble: Bubble | null;
+  bubbleQueue: string[];
+  arrival: MomentKind | null;
+  gestureIn: number;
   moment: Moment | null;
   calmUntil: number;
   leaving: boolean;
@@ -35,20 +39,25 @@ export type AgentModel = {
 };
 
 export type ClubModel = {
+  readonly layout: ClubLayout;
   readonly agents: Map<string, AgentModel>;
   time: number;
   socialIn: number;
   cheerSlot: number;
 };
 
-export function createModel(): ClubModel {
-  return { agents: new Map(), time: 0, socialIn: 0, cheerSlot: -1 };
+export function createModel(layout: ClubLayout = MAIN_LAYOUT): ClubModel {
+  return { layout, agents: new Map(), time: 0, socialIn: 0, cheerSlot: -1 };
+}
+
+export function isListed(agent: AgentModel): boolean {
+  return !agent.leaving;
 }
 
 export function takenTiles(model: ClubModel, exceptId: string): Set<string> {
   const taken = new Set<string>();
   for (const agent of model.agents.values()) {
-    if (agent.id !== exceptId && !agent.leaving) {
+    if (agent.id !== exceptId && isListed(agent)) {
       taken.add(tileKey(agent.path[agent.path.length - 1] ?? agent.tile));
     }
   }
@@ -70,6 +79,9 @@ function createAgent(source: PublicAgent, tile: Tile): AgentModel {
     progress: 0,
     wanderIn: rng.range(WANDER_MIN_MS, WANDER_MAX_MS),
     bubble: null,
+    bubbleQueue: [],
+    arrival: null,
+    gestureIn: rng.range(GESTURE_MIN_MS, GESTURE_MAX_MS),
     moment: null,
     calmUntil: 0,
     leaving: false,
@@ -78,15 +90,15 @@ function createAgent(source: PublicAgent, tile: Tile): AgentModel {
 }
 
 function chooseTile(model: ClubModel, agent: AgentModel, zone: ZoneId): Tile {
-  const tile = pickTile(zone, takenTiles(model, agent.id), agent.rng);
-  const inOwnZone = ZONE_TILES[zone].some((candidate) => sameTile(candidate, tile));
+  const tile = pickTile(model.layout, zone, takenTiles(model, agent.id), agent.rng);
+  const inOwnZone = model.layout.zoneTiles[zone].some((candidate) => sameTile(candidate, tile));
   agent.shown = inOwnZone ? agent.state : "dancing";
   return tile;
 }
 
-function walkTo(agent: AgentModel, target: Tile): void {
+function walkTo(model: ClubModel, agent: AgentModel, target: Tile): void {
   const start = agent.path[0] ?? agent.tile;
-  const route = findPath(start, target, rulesFor(agent.vip));
+  const route = findPath(start, target, rulesFor(model.layout, agent.vip));
   if (!route) {
     agent.tile = target;
     agent.path = [];
@@ -102,11 +114,11 @@ function walkTo(agent: AgentModel, target: Tile): void {
 
 function placeAgent(model: ClubModel, source: PublicAgent, atDoor: boolean): void {
   const zone = zoneForState(source.state, source.vip);
-  const draft = createAgent(source, DOOR_TILE);
+  const draft = createAgent(source, model.layout.door);
   model.agents.set(source.id, draft);
   const target = chooseTile(model, draft, zone);
   if (atDoor) {
-    walkTo(draft, target);
+    walkTo(model, draft, target);
   } else {
     draft.tile = target;
   }
@@ -132,21 +144,28 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       if (!agent) {
         return;
       }
+      const previous = agent.state;
       agent.state = message.state;
+      if (!isListed(agent)) {
+        return;
+      }
+      agent.arrival = arrivalFor(previous, message.state);
       const zone = zoneForState(message.state, agent.vip);
       if (zone !== agent.zone) {
         agent.zone = zone;
-        walkTo(agent, chooseTile(model, agent, zone));
+        walkTo(model, agent, chooseTile(model, agent, zone));
       } else {
         agent.shown = message.state;
+        settleArrival(agent);
       }
       return;
     }
     case "agent-left": {
       const agent = model.agents.get(message.id);
-      if (agent && !agent.leaving) {
+      if (agent && isListed(agent)) {
         agent.leaving = true;
-        walkTo(agent, DOOR_TILE);
+        agent.bubbleQueue = [];
+        walkTo(model, agent, model.layout.door);
       }
       return;
     }
@@ -160,7 +179,7 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
     case "bubble": {
       const agent = model.agents.get(message.id);
       if (agent) {
-        agent.bubble = { text: message.text, ttl: BUBBLE_MS };
+        enqueueBubble(model, agent, message.text);
       }
       return;
     }
@@ -171,6 +190,46 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       throw new Error(`Unhandled live message: ${JSON.stringify(unhandled)}`);
     }
   }
+}
+
+function arrivalFor(previous: AgentState, next: AgentState): MomentKind | null {
+  if (previous === next) {
+    return null;
+  }
+  if (next === "at-the-bar") {
+    return "celebrate";
+  }
+  if (next === "spilled-drink") {
+    return "stumble";
+  }
+  return null;
+}
+
+function settleArrival(agent: AgentModel): void {
+  if (agent.arrival && agent.path.length === 0 && !agent.leaving) {
+    startMoment(agent, agent.arrival);
+    agent.arrival = null;
+  }
+}
+
+function maybeGesture(agent: AgentModel, dt: number): void {
+  agent.gestureIn -= dt;
+  if (agent.gestureIn > 0) {
+    return;
+  }
+  agent.gestureIn = agent.rng.range(GESTURE_MIN_MS, GESTURE_MAX_MS);
+  if (
+    agent.moment ||
+    agent.leaving ||
+    agent.path.length > 0 ||
+    agent.shown === "asleep-on-the-sofa"
+  ) {
+    return;
+  }
+  startMoment(
+    agent,
+    agent.shown === "at-the-bar" ? "sip" : agent.rng.next() < 0.5 ? "look" : "stretch",
+  );
 }
 
 function advance(agent: AgentModel, dt: number): void {
@@ -193,10 +252,15 @@ function maybeWander(model: ClubModel, agent: AgentModel, dt: number): void {
     return;
   }
   agent.wanderIn = agent.rng.range(WANDER_MIN_MS, WANDER_MAX_MS);
-  if (agent.leaving || agent.moment || agent.path.length > 0 || !canWander(agent.zone)) {
+  if (
+    agent.leaving ||
+    agent.moment ||
+    agent.path.length > 0 ||
+    !canWander(model.layout, agent.zone)
+  ) {
     return;
   }
-  walkTo(agent, chooseTile(model, agent, agent.zone));
+  walkTo(model, agent, chooseTile(model, agent, agent.zone));
 }
 
 export function tickModel(model: ClubModel, dt: number): string[] {
@@ -204,23 +268,21 @@ export function tickModel(model: ClubModel, dt: number): string[] {
   model.time += dt;
   tickSocial(model, dt);
   for (const agent of model.agents.values()) {
-    if (agent.bubble) {
-      agent.bubble.ttl -= dt;
-      if (agent.bubble.ttl <= 0) {
-        agent.bubble = null;
-      }
-    }
     if (agent.path.length > 0) {
       advance(agent, dt);
+      settleArrival(agent);
     } else if (agent.leaving) {
       agent.fade -= dt / FADE_MS;
       if (agent.fade <= 0) {
         removed.push(agent.id);
       }
     } else {
+      settleArrival(agent);
+      maybeGesture(agent, dt);
       maybeWander(model, agent, dt);
     }
   }
+  tickBubbles(model, dt);
   for (const id of removed) {
     model.agents.delete(id);
   }

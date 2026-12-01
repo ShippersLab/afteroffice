@@ -7,13 +7,13 @@ import { EQ_FRAMES } from "./party-art";
 export const BEAT_MS = 540;
 const EQ_STEP_MS = 340;
 const TRIM_STEP_MS = 700;
-const TRIM_COLORS = [COLOR.magenta, COLOR.ultraviolet, COLOR.cyan] as const;
 const SPARKLE_COLORS = [COLOR.magenta, COLOR.cyan, COLOR.amber, COLOR.lilac] as const;
 const SPARKLE_RISE = 240;
 
 export type PartyParts = {
-  readonly equalizer: Sprite;
+  readonly equalizer: Sprite | null;
   readonly equalizerFrames: readonly Texture[];
+  readonly trimColors: readonly [number, number, number];
   readonly trim: Graphics;
   readonly speakerPulses: readonly Sprite[];
   readonly barGlow: readonly Sprite[];
@@ -44,6 +44,10 @@ export class PartyFx {
   }
 
   private updateEqualizer(t: number, reducedMotion: boolean): void {
+    const equalizer = this.parts.equalizer;
+    if (!equalizer) {
+      return;
+    }
     const step = Math.floor(t / EQ_STEP_MS);
     if (step === this.eqStep) {
       return;
@@ -51,7 +55,7 @@ export class PartyFx {
     this.eqStep = step;
     const frames = this.parts.equalizerFrames;
     const frame = reducedMotion ? 2 : step % EQ_FRAMES;
-    this.parts.equalizer.texture = frames[frame] ?? frames[0] ?? this.parts.equalizer.texture;
+    equalizer.texture = frames[frame] ?? frames[0] ?? equalizer.texture;
   }
 
   private updateTrim(t: number): void {
@@ -64,7 +68,8 @@ export class PartyFx {
     trim.clear();
     const segments = WALL_SPAN / 40;
     for (let i = 0; i < segments; i += 1) {
-      const color = TRIM_COLORS[(i + step) % TRIM_COLORS.length] ?? COLOR.magenta;
+      const colors = this.parts.trimColors;
+      const color = colors[(i + step) % colors.length] ?? COLOR.magenta;
       const y = -WALL_H + 5 + i * 20;
       trim.poly([i * 40, y, i * 40 + 40, y + 20, i * 40 + 40, y + 23, i * 40, y + 3]).fill(color);
       const lx = -i * 40;

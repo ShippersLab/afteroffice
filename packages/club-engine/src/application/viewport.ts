@@ -1,5 +1,6 @@
 import type { Application, PointData, Ticker } from "pixi.js";
 import { Viewport } from "pixi-viewport";
+import { GRID_SIZE } from "../layouts/geometry";
 import {
   boundZoom,
   clampZoom,
@@ -8,7 +9,6 @@ import {
   tweenZoom,
   ZOOM_TWEEN_MS,
 } from "../mathematics/zoom";
-import { GRID_SIZE } from "../state/layout";
 
 const MIN_X = -(GRID_SIZE - 1) * 40;
 const MAX_X = (GRID_SIZE - 1) * 40;

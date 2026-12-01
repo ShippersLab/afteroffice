@@ -1,8 +1,15 @@
 import { hashString } from "../mathematics/rng";
 import type { AgentModel, ClubModel } from "./club-model";
-import { DOOR_TILE } from "./layout";
 
-export type MomentKind = "cheer" | "pair" | "wave";
+export type MomentKind =
+  | "cheer"
+  | "pair"
+  | "wave"
+  | "celebrate"
+  | "stumble"
+  | "sip"
+  | "look"
+  | "stretch";
 
 export type Moment = { readonly kind: MomentKind; ttl: number };
 
@@ -10,6 +17,11 @@ export const MOMENT_MS: Readonly<Record<MomentKind, number>> = {
   cheer: 1800,
   pair: 5000,
   wave: 2200,
+  celebrate: 2400,
+  stumble: 1600,
+  sip: 1800,
+  look: 2400,
+  stretch: 1600,
 };
 
 export const SOCIAL_STEP_MS = 700;
@@ -41,7 +53,7 @@ function sortedDancers(model: ClubModel): AgentModel[] {
     .toSorted((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-function start(agent: AgentModel, kind: MomentKind): void {
+export function startMoment(agent: AgentModel, kind: MomentKind): void {
   agent.moment = { kind, ttl: MOMENT_MS[kind] };
 }
 
@@ -55,8 +67,8 @@ function pairUp(model: ClubModel): void {
       (other) => other.id !== agent.id && reach(agent, other) === 1,
     );
     if (partner) {
-      start(agent, "pair");
-      start(partner, "pair");
+      startMoment(agent, "pair");
+      startMoment(partner, "pair");
     }
   }
 }
@@ -78,29 +90,29 @@ function cheer(model: ClubModel): void {
   const crowd = dancers.filter((agent) => reach(seed, agent) <= CHEER_RADIUS);
   if (crowd.length >= CHEER_MIN) {
     for (const agent of crowd) {
-      start(agent, "cheer");
+      startMoment(agent, "cheer");
     }
   }
 }
 
 export function greetNewcomer(model: ClubModel, newcomerId: string): void {
+  const door = model.layout.door;
   const greeters = [...model.agents.values()]
     .filter(
       (agent) =>
         agent.id !== newcomerId &&
         agent.shown !== "asleep-on-the-sofa" &&
         available(model, agent) &&
-        Math.max(Math.abs(agent.tile.x - DOOR_TILE.x), Math.abs(agent.tile.y - DOOR_TILE.y)) <=
-          GREET_RADIUS,
+        Math.max(Math.abs(agent.tile.x - door.x), Math.abs(agent.tile.y - door.y)) <= GREET_RADIUS,
     )
     .toSorted(
       (a, b) =>
-        Math.hypot(a.tile.x - DOOR_TILE.x, a.tile.y - DOOR_TILE.y) -
-          Math.hypot(b.tile.x - DOOR_TILE.x, b.tile.y - DOOR_TILE.y) || (a.id < b.id ? -1 : 1),
+        Math.hypot(a.tile.x - door.x, a.tile.y - door.y) -
+          Math.hypot(b.tile.x - door.x, b.tile.y - door.y) || (a.id < b.id ? -1 : 1),
     )
     .slice(0, GREET_MAX);
   for (const agent of greeters) {
-    start(agent, "wave");
+    startMoment(agent, "wave");
   }
 }
 
@@ -111,7 +123,8 @@ export function tickMoments(model: ClubModel, dt: number): void {
     }
     agent.moment.ttl -= dt;
     const moved = agent.path.length > 0 || agent.leaving;
-    const lostDance = agent.moment.kind !== "wave" && agent.shown !== "dancing";
+    const lostDance =
+      (agent.moment.kind === "cheer" || agent.moment.kind === "pair") && agent.shown !== "dancing";
     if (agent.moment.ttl <= 0 || moved || lostDance) {
       agent.moment = null;
       agent.calmUntil = model.time + CALM_MS;
