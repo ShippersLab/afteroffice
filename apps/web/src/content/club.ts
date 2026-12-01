@@ -74,3 +74,8 @@ export const MUSIC = {
   on: "Music on",
   off: "Music off",
 } as const;
+
+export const HOW_TO_JOIN = {
+  open: "How to join",
+  close: "Close intro",
+} as const;

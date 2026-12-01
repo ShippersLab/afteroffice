@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { prefersReducedMotion } from "../utilities/reduced-motion";
 import { hasFlag, setFlag } from "../utilities/session-flag";
 
-export const ENTRANCE_MS = 1900;
+export const ENTRANCE_MS = 2200;
 export const ENTRANCE_REDUCED_MS = 900;
 const FLAG = "afteroffice:entered";
 

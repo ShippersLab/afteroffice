@@ -1,6 +1,6 @@
-import { buildLoopSchedule, LOOP_SECONDS, type ScheduledNote } from "./music-schedule";
+import { buildLoopSchedule, LOOP_SECONDS, type ScheduledNote, type Voice } from "./music-schedule";
 
-const VOLUME = 0.15;
+const VOLUME = 0.18;
 const LOOKAHEAD_SECONDS = 0.3;
 const TICK_MS = 100;
 const START_DELAY_SECONDS = 0.05;
@@ -11,7 +11,32 @@ const audioContextConstructor = (): AudioContextConstructor | undefined =>
   window.AudioContext ??
   (window as unknown as { webkitAudioContext?: AudioContextConstructor }).webkitAudioContext;
 
-const PEAKS: Record<ScheduledNote["voice"], number> = { bass: 0.5, arp: 0.25, kick: 0.9 };
+const PEAKS: Record<Voice, number> = {
+  kick: 0.9,
+  clap: 0.25,
+  hat: 0.08,
+  bass: 0.4,
+  stab: 0.12,
+  lead: 0.2,
+};
+
+const WAVES: Record<Voice, OscillatorType> = {
+  kick: "sine",
+  clap: "square",
+  hat: "square",
+  bass: "sawtooth",
+  stab: "square",
+  lead: "square",
+};
+
+const sweep = (context: AudioContext, when: number, duration: number): BiquadFilterNode => {
+  const filter = context.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.Q.value = 8;
+  filter.frequency.setValueAtTime(350, when);
+  filter.frequency.exponentialRampToValueAtTime(2200, when + duration * 0.7);
+  return filter;
+};
 
 const playNote = (
   context: AudioContext,
@@ -21,14 +46,16 @@ const playNote = (
 ): void => {
   const oscillator = context.createOscillator();
   const gain = context.createGain();
-  oscillator.type = note.voice === "kick" ? "sine" : note.voice === "bass" ? "triangle" : "square";
+  const filter = note.voice === "bass" ? sweep(context, when, note.duration) : undefined;
+  oscillator.type = WAVES[note.voice];
   oscillator.frequency.setValueAtTime(note.frequency, when);
   if (note.voice === "kick") {
-    oscillator.frequency.exponentialRampToValueAtTime(40, when + note.duration);
+    oscillator.frequency.exponentialRampToValueAtTime(45, when + note.duration);
   }
   gain.gain.setValueAtTime(PEAKS[note.voice], when);
   gain.gain.exponentialRampToValueAtTime(0.001, when + note.duration);
-  oscillator.connect(gain);
+  oscillator.connect(filter ?? gain);
+  filter?.connect(gain);
   gain.connect(destination);
   oscillator.start(when);
   oscillator.stop(when + note.duration);
