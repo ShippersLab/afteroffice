@@ -191,6 +191,18 @@ export class Floor extends DurableObject<FloorEnv> {
     return true;
   }
 
+  promoteVip(tokenHash: string): string | null {
+    const owned = this.store.findByOwner(tokenHash);
+    const [sessionId] = Object.keys(owned?.stored.sessions ?? {});
+    if (owned === null || sessionId === undefined) {
+      return null;
+    }
+    const stored = { ...owned.stored, agent: { ...owned.stored.agent, vip: true } };
+    this.store.put(owned.key, stored);
+    this.send({ type: "agent-vip", id: stored.agent.id, vip: true });
+    return sessionId;
+  }
+
   async takeAgent(tokenHash: string, sessionId: string): Promise<StoredAgent | null> {
     const owned = this.ownedSession(sessionId, tokenHash);
     if (owned === null) {

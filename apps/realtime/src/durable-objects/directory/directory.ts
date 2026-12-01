@@ -37,6 +37,8 @@ export type HandleChanges = {
 
 export type Placement = { roomId: RoomId; vip: boolean };
 
+export type VipGrant = { roomId: RoomId; target: RoomId };
+
 export class Directory extends DurableObject {
   private readonly floors: FloorCounts;
   private readonly tokens: TokenRooms;
@@ -61,8 +63,27 @@ export class Directory extends DurableObject {
     this.vips.setAttempts(tokenHash, recordFailure(this.vips.attempts(tokenHash), now));
   }
 
-  grantVip(tokenHash: string): void {
+  grantVip(tokenHash: string): VipGrant | null {
     this.vips.grant(tokenHash);
+    const placement = this.tokens.get(tokenHash);
+    if (placement === null) {
+      return null;
+    }
+    const hasSpot =
+      placement.vip ||
+      (this.vipCounts().get(floorNumber(placement.roomId)) ?? 0) < VIP_CAPACITY_PER_FLOOR;
+    const target = hasSpot
+      ? placement.roomId
+      : floorRoomId(
+          pickVipFloor(
+            this.floors.list(),
+            this.vipCounts(),
+            FLOOR_CAPACITY,
+            VIP_CAPACITY_PER_FLOOR,
+          ),
+        );
+    this.tokens.set(tokenHash, { ...placement, vip: true });
+    return { roomId: placement.roomId, target };
   }
 
   claimSession(tokenHash: string, sessionId: string): boolean {

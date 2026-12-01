@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { DIRECTORY_NAME } from "../configuration/constants";
 import type { AppEnv } from "../configuration/env";
+import type { VipGrant } from "../durable-objects/directory/directory";
 import { hashToken } from "../services/tokens";
 import { sameText } from "../services/vip";
 import { errorResponse } from "../utilities/http";
@@ -25,6 +26,21 @@ export async function redeemVip(c: Context<AppEnv>, body: VipRedeemRequest): Pro
     return errorResponse(c, 403, "invalid_code");
   }
 
-  await directory.grantVip(tokenHash);
+  const grant = await directory.grantVip(tokenHash);
+  if (grant !== null) {
+    await promoteAgent(c, tokenHash, grant);
+  }
   return c.json({ vip: true });
+}
+
+async function promoteAgent(c: Context<AppEnv>, tokenHash: string, grant: VipGrant): Promise<void> {
+  const current = c.env.FLOOR.getByName(grant.roomId);
+  const sessionId = await current.promoteVip(tokenHash);
+  if (sessionId === null || grant.target === grant.roomId) {
+    return;
+  }
+  const stored = await current.takeAgent(tokenHash, sessionId);
+  if (stored !== null) {
+    await c.env.FLOOR.getByName(grant.target).receiveAgent(grant.target, tokenHash, stored);
+  }
 }

@@ -13,6 +13,7 @@ vi.mock("cloudflare:workers", () => ({
 
 import { app } from "../../app";
 import type { Env } from "../../configuration/env";
+import type { AgentStore } from "../../durable-objects/floor/storage";
 import { cacheHandle, clearAccountCache } from "../../services/account-cache";
 import { hashToken } from "../../services/tokens";
 import { executionCtx, makeWorld } from "../fixtures/club-world";
@@ -229,5 +230,76 @@ describe("vip floors", () => {
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "floor_full" });
+  });
+});
+
+describe("vip redeem on a live agent", () => {
+  beforeEach(async () => {
+    clearAccountCache();
+    cacheHandle(await hashToken(TOKEN_A), "sleepy-otter-42");
+  });
+
+  it("marks the live agent VIP in the floor snapshot and broadcasts agent-vip", async () => {
+    const { env, messages } = makeWorld(await hashOf(CODE));
+    await enter(env, TOKEN_A, S1);
+    const entered = messages.find((message) => message.type === "agent-entered");
+    const response = await redeem(env, TOKEN_A, CODE);
+
+    expect(response.status).toBe(200);
+    expect(messages).toContainEqual({ type: "agent-vip", id: entered?.agent?.id, vip: true });
+    const snapshot = (
+      env.FLOOR.getByName("floor-1") as unknown as { store: AgentStore }
+    ).store.list();
+    expect(snapshot).toEqual([expect.objectContaining({ handle: "sleepy-otter-42", vip: true })]);
+    expect(await (await enter(env, TOKEN_A, S1)).json()).toEqual({ roomId: "floor-1", vip: true });
+  });
+
+  it("moves the live agent to a floor with a free VIP spot when its floor VIP spots are full", async () => {
+    const { env, messages } = makeWorld(await hashOf(CODE));
+    for (let index = 1; index <= 10; index += 1) {
+      const token = tokenFor(index);
+      cacheHandle(await hashToken(token), `quiet-fox-${index}`);
+      await redeem(env, token, CODE);
+      await enter(env, token, sessionFor(index));
+    }
+    await enter(env, TOKEN_A, S1);
+
+    expect((await redeem(env, TOKEN_A, CODE)).status).toBe(200);
+    expect(messages).toContainEqual(expect.objectContaining({ type: "agent-left" }));
+    expect(await (await enter(env, TOKEN_A, S1)).json()).toEqual({ roomId: "floor-2", vip: true });
+  });
+
+  it("keeps the live agent on its floor when that floor has a free VIP spot", async () => {
+    const { env } = makeWorld(await hashOf(CODE));
+    await enter(env, TOKEN_A, S1);
+    await redeem(env, TOKEN_A, CODE);
+    expect(await (await enter(env, TOKEN_A, S1)).json()).toEqual({ roomId: "floor-1", vip: true });
+  });
+
+  it("leaves an agent that has no session alone", async () => {
+    const { env, messages } = makeWorld(await hashOf(CODE));
+    await enter(env, TOKEN_A, S1);
+    await app.request(
+      "/v1/events",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN_A}` },
+        body: JSON.stringify({ type: "leave", sessionId: S1, roomId: "floor-1" }),
+      },
+      env,
+      executionCtx as never,
+    );
+    const before = messages.length;
+    expect((await redeem(env, TOKEN_A, CODE)).status).toBe(200);
+    expect(messages.slice(before)).toEqual([]);
+  });
+
+  it("changes nothing for a wrong code", async () => {
+    const { env, messages } = makeWorld(await hashOf(CODE));
+    await enter(env, TOKEN_A, S1);
+    const before = messages.length;
+    expect((await redeem(env, TOKEN_A, WRONG_CODE)).status).toBe(403);
+    expect(messages.slice(before)).toEqual([]);
+    expect(await (await enter(env, TOKEN_A, S1)).json()).toEqual({ roomId: "floor-1", vip: false });
   });
 });
