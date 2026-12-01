@@ -3,6 +3,7 @@ export {
   FLOOR_CAPACITY,
   HEARTBEAT_INTERVAL_MS,
   MAX_EVENT_BYTES,
+  MIN_VISIBLE_FLOORS,
   VIP_CAPACITY_PER_FLOOR,
 } from "./constants/limits";
 export {
@@ -22,6 +23,7 @@ export {
   HeartbeatEventSchema,
   IdleEventSchema,
   LeaveEventSchema,
+  MoveEventSchema,
   type SessionId,
   SessionIdSchema,
   TOOL_CATEGORIES,
@@ -30,6 +32,12 @@ export {
   WaitingEventSchema,
   WorkEventSchema,
 } from "./protocol/events";
+export {
+  type FloorSummary,
+  FloorSummarySchema,
+  type FloorsResponse,
+  FloorsResponseSchema,
+} from "./protocol/floors";
 export {
   AgentChangedMessageSchema,
   AgentEnteredMessageSchema,
@@ -47,5 +55,15 @@ export {
   PublicAgentSchema,
   SnapshotMessageSchema,
 } from "./protocol/live";
-export { floorNumber, floorRoomId, type RoomId, RoomIdSchema } from "./rooms/rooms";
-export { AGENT_STATES, type AgentState, nextAgentState, stateForTool } from "./state/agent-state";
+export {
+  floorNumber,
+  floorRoomId,
+  type RoomId,
+  RoomIdSchema,
+} from "./rooms/rooms";
+export {
+  AGENT_STATES,
+  type AgentState,
+  nextAgentState,
+  stateForTool,
+} from "./state/agent-state";

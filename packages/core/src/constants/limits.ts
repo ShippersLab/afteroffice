@@ -6,4 +6,6 @@ export const FLOOR_CAPACITY = 80;
 
 export const VIP_CAPACITY_PER_FLOOR = 12;
 
+export const MIN_VISIBLE_FLOORS = 3;
+
 export const MAX_EVENT_BYTES = 1_024;

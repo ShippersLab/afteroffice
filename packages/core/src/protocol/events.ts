@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { RoomIdSchema } from "../rooms/rooms";
 
-export const AGENT_KINDS = ["claude-code", "opencode"] as const;
+export const AGENT_KINDS = [
+  "claude-code",
+  "opencode",
+  "codex",
+  "gemini-cli",
+  "cursor",
+  "grok",
+  "copilot-cli",
+  "goose",
+  "other",
+] as const;
 
 export const AgentKindSchema = z.enum(AGENT_KINDS);
 
@@ -50,21 +60,46 @@ export const WorkEventSchema = z.strictObject({
   tool: ToolCategorySchema,
 });
 
-export const WaitingEventSchema = z.strictObject({ type: z.literal("waiting"), ...inRoom });
+export const WaitingEventSchema = z.strictObject({
+  type: z.literal("waiting"),
+  ...inRoom,
+});
 
-export const DoneEventSchema = z.strictObject({ type: z.literal("done"), ...inRoom });
+export const DoneEventSchema = z.strictObject({
+  type: z.literal("done"),
+  ...inRoom,
+});
 
-export const IdleEventSchema = z.strictObject({ type: z.literal("idle"), ...inRoom });
+export const IdleEventSchema = z.strictObject({
+  type: z.literal("idle"),
+  ...inRoom,
+});
 
-export const ErrorEventSchema = z.strictObject({ type: z.literal("error"), ...inRoom });
+export const ErrorEventSchema = z.strictObject({
+  type: z.literal("error"),
+  ...inRoom,
+});
 
-export const LeaveEventSchema = z.strictObject({ type: z.literal("leave"), ...inRoom });
+export const LeaveEventSchema = z.strictObject({
+  type: z.literal("leave"),
+  ...inRoom,
+});
 
-export const HeartbeatEventSchema = z.strictObject({ type: z.literal("heartbeat"), ...inRoom });
+export const HeartbeatEventSchema = z.strictObject({
+  type: z.literal("heartbeat"),
+  ...inRoom,
+});
+
+export const MoveEventSchema = z.strictObject({
+  type: z.literal("move"),
+  ...inRoom,
+  to: RoomIdSchema,
+});
 
 export const ClubEventSchema = z.discriminatedUnion("type", [
   EnterEventSchema,
   WorkEventSchema,
+  MoveEventSchema,
   WaitingEventSchema,
   DoneEventSchema,
   IdleEventSchema,

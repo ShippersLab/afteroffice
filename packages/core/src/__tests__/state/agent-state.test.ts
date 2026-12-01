@@ -6,7 +6,11 @@ const inRoom = { sessionId: "s_0123456789abcdef", roomId: "floor-1" } as const;
 
 describe("nextAgentState", () => {
   it("walks a new agent to the bar", () => {
-    const event: ClubEvent = { type: "enter", sessionId: inRoom.sessionId, agent: "claude-code" };
+    const event: ClubEvent = {
+      type: "enter",
+      sessionId: inRoom.sessionId,
+      agent: "claude-code",
+    };
     expect(nextAgentState(null, event)).toBe("at-the-bar");
   });
 

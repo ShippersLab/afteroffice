@@ -5,12 +5,21 @@ const SESSION_ID = "s_0123456789abcdef";
 
 describe("ClubEventSchema", () => {
   it("accepts an enter event without a room", () => {
-    const event = { type: "enter", sessionId: SESSION_ID, agent: "claude-code" };
+    const event = {
+      type: "enter",
+      sessionId: SESSION_ID,
+      agent: "claude-code",
+    };
     expect(ClubEventSchema.parse(event)).toEqual(event);
   });
 
   it("accepts a work event with a tool category", () => {
-    const event = { type: "work", sessionId: SESSION_ID, roomId: "floor-3", tool: "bash" };
+    const event = {
+      type: "work",
+      sessionId: SESSION_ID,
+      roomId: "floor-3",
+      tool: "bash",
+    };
     expect(ClubEventSchema.parse(event)).toEqual(event);
   });
 

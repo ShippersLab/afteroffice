@@ -46,6 +46,7 @@ export function nextAgentState(current: AgentState | null, event: ClubEvent): Ag
     case "leave":
       return null;
     case "heartbeat":
+    case "move":
       return current;
     default: {
       const unhandled: never = event;
