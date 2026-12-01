@@ -40,7 +40,7 @@ export const ROOFTOP: LayoutSpec = {
     { kind: "vip-sofa", x: 0, y: 14, w: 1, h: 1 },
     { kind: "vip-bar", x: 0, y: 16, w: 1, h: 1 },
     { kind: "hot-tub", x: 13, y: 5, w: 3, h: 3 },
-    { kind: "fire-pit", x: 14, y: 0, w: 2, h: 1 },
+    { kind: "fire-pit", x: 1, y: 0, w: 3, h: 1 },
     { kind: "plant", x: 17, y: 3, w: 1, h: 1 },
     { kind: "plant", x: 17, y: 12, w: 1, h: 1 },
     { kind: "plant", x: 5, y: 17, w: 1, h: 1 },

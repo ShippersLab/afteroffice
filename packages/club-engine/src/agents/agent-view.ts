@@ -9,7 +9,7 @@ import {
   shadowPixels,
 } from "../sprites/agent-art";
 import { antennaTipX } from "../sprites/agent-parts";
-import { ACCENTS, AGENT_H, type AgentPose, type Look } from "../sprites/agent-types";
+import { ACCENTS, AGENT_H, AGENT_W, type AgentPose, type Look } from "../sprites/agent-types";
 import { bubblePixels, labelPixels } from "../sprites/label-art";
 import { momentPixels, ringPixels } from "../sprites/moment-art";
 import { COLOR } from "../sprites/palette";
@@ -23,6 +23,8 @@ import { appearanceAt, appearanceFor, poseForState, seatOffset } from "./agent-a
 import {
   antennaBob,
   blinkOn,
+  cheerFrame,
+  cheerHop,
   danceBounce,
   danceFrame,
   liftForActivity,
@@ -34,8 +36,8 @@ import { depthFor, feetPosition, hopOffset } from "./movement";
 
 export const AGENT_SCALE = 3;
 const HEAD_ROOM = AGENT_H * AGENT_SCALE;
-const ANTENNA_Y = -16.5;
-const ANTENNA_ORIGIN_X = 6;
+const ANTENNA_Y = 1.5 - AGENT_H;
+const ANTENNA_ORIGIN_X = AGENT_W / 2 - 0.5;
 const GLOW_ALPHA = 0.3;
 
 function agentTexture(look: Look, pose: AgentPose, frame: number, blink: boolean): Texture {
@@ -52,6 +54,8 @@ function frameFor(pose: AgentPose, timeMs: number, beat: number, reducedMotion: 
       return walkFrame(timeMs, reducedMotion);
     case "sip":
       return sipFrame(timeMs, reducedMotion);
+    case "cheer":
+      return cheerFrame(timeMs, reducedMotion);
     default:
       return 0;
   }
@@ -287,7 +291,12 @@ export class AgentView {
     const hop = moment && !reducedMotion ? momentHop(moment.kind, timeMs, this.parity) : 0;
     const tap =
       !reducedMotion && !walking && pose === "door" ? (Math.floor(timeMs / 350) % 2) * 2 : 0;
-    const bounce = pose === "dance" ? danceBounce(frame, reducedMotion) : 0;
+    const bounce =
+      pose === "dance"
+        ? danceBounce(frame, reducedMotion)
+        : pose === "cheer"
+          ? cheerHop(frame, reducedMotion)
+          : 0;
     const lift = walking
       ? hopOffset(agent)
       : (agent.activity

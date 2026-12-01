@@ -140,13 +140,13 @@ describe("leave and enter transitions", () => {
       online: 2,
       agents: [agent(ID_A), agent(ID_B)],
     });
+    const start = model.agents.get(ID_A)?.tile;
     applyMessage(model, { type: "agent-left", id: ID_A });
     const leaving = model.agents.get(ID_A);
     expect(leaving && isListed(leaving)).toBe(false);
-    const blocked = model.agents.get(ID_B);
-    expect(blocked && takenTiles(model, ID_B).has(`${leaving?.tile.x},${leaving?.tile.y}`)).toBe(
-      false,
-    );
+    expect(takenTiles(model, ID_B).has(`${start?.x},${start?.y}`)).toBe(true);
+    tickModel(model, 5000);
+    expect(takenTiles(model, ID_B).has(`${start?.x},${start?.y}`)).toBe(false);
   });
 
   it("keeps a leaving agent heading to the door when its state changes", () => {

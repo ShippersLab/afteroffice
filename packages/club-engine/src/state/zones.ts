@@ -40,12 +40,11 @@ export function pickTile(
   zone: ZoneId,
   taken: ReadonlySet<string>,
   rng: Rng,
-): Tile {
-  const own = layout.zoneTiles[zone];
-  const free = freeIn(own, taken);
+): Tile | null {
+  const free = freeIn(layout.zoneTiles[zone], taken);
   const fallback = zone === "vip" ? [] : freeIn(layout.zoneTiles.dance, taken);
-  const pool = free.length > 0 ? free : fallback.length > 0 ? fallback : own;
-  return rng.pick(pool) ?? { x: 0, y: 12 };
+  const pool = free.length > 0 ? free : fallback;
+  return rng.pick(pool) ?? null;
 }
 
 export function canWander(layout: ClubLayout, zone: ZoneId): boolean {

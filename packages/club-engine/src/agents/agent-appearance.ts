@@ -6,8 +6,11 @@ import {
   type AgentPose,
   ANTENNAS,
   BODY_STYLES,
+  FACES,
+  FRAMES,
   HEAD_STYLES,
   type Look,
+  SCREENS,
 } from "../sprites/agent-types";
 
 export type Appearance = Look;
@@ -26,6 +29,9 @@ export function appearanceFor(id: string): Appearance {
     antenna: ANTENNAS[roll(id, "antenna", ANTENNAS.length)] ?? "straight",
     accent: roll(id, "accent", ACCENTS.length),
     accessory: ACCESSORIES[roll(id, "accessory", ACCESSORIES.length)] ?? "none",
+    face: FACES[roll(id, "face", FACES.length)] ?? "happy",
+    frame: FRAMES[roll(id, "frame", FRAMES.length)] ?? "lilac",
+    screen: SCREENS[roll(id, "screen", SCREENS.length)] ?? "ink",
   };
 }
 

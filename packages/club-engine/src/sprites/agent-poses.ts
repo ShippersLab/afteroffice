@@ -16,10 +16,10 @@ const STAND: Figure = { left: "down", right: "down", legs: [REST, REST] };
 const FIGURES: Readonly<Record<AgentPose, readonly Figure[]>> = {
   stand: [STAND],
   dance: [
-    { left: "up", right: "up", legs: [REST, REST] },
-    { left: "hip", right: "down", legs: [REST, REST], notes: true },
-    { left: "up", right: "up", legs: [LIFT, LIFT] },
-    { left: "down", right: "hip", legs: [REST, REST], notes: true },
+    { left: "up", right: "down", legs: [REST, REST] },
+    { left: "hip", right: "hip", legs: [REST, REST], notes: true },
+    { left: "down", right: "up", legs: [REST, REST] },
+    { left: "up", right: "up", legs: [LIFT, LIFT], notes: true },
   ],
   walk: [
     {
@@ -43,10 +43,14 @@ const FIGURES: Readonly<Record<AgentPose, readonly Figure[]>> = {
   ],
   dj: [{ left: "hip", right: "hip", legs: [REST, REST] }],
   sip: [
-    { left: "down", right: "cupHigh", legs: [REST, REST] },
     { left: "down", right: "cupLow", legs: [REST, REST] },
+    { left: "down", right: "cupHigh", legs: [REST, REST] },
+    { left: "down", right: "cupHigh", legs: [REST, REST] },
   ],
-  cheer: [{ left: "up", right: "up", legs: [REST, REST] }],
+  cheer: [
+    { left: "up", right: "up", legs: [REST, REST] },
+    { left: "up", right: "up", legs: [LIFT, REST] },
+  ],
   wave: [{ left: "hip", right: "up", legs: [REST, REST] }],
   stretch: [
     {
@@ -58,7 +62,7 @@ const FIGURES: Readonly<Record<AgentPose, readonly Figure[]>> = {
       ],
     },
   ],
-  sit: [{ left: "down", right: "down", legs: "sit" }],
+  sit: [{ left: "knee", right: "knee", legs: "sit" }],
   door: [{ left: "up", right: "down", legs: [REST, REST] }],
   stumble: [
     {
@@ -89,8 +93,12 @@ export function poseCells(pose: AgentPose, frame: number, body: BodyStyle): Cell
   const figure = figureFor(pose, frame);
   return [
     ...legsFor(body, figure.legs),
-    ...armCells("left", body, figure.left),
-    ...armCells("right", body, figure.right),
+    ...armCells("left", figure.left),
+    ...armCells("right", figure.right),
     ...(figure.notes ? NOTES : []),
   ];
+}
+
+export function headTilt(pose: AgentPose, frame: number): number {
+  return pose === "sip" && frame === 2 ? 1 : 0;
 }

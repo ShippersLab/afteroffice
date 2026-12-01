@@ -1,21 +1,30 @@
 import type { Accessory, Antenna, BodyStyle, Cell, HeadStyle } from "./agent-types";
 
-const HEAD_X = 3;
-const HEAD_Y = 3;
-const TORSO_X = 4;
-const TORSO_Y = 9;
-const HIP_Y = 13;
-const LEG_TOP = 14;
-const LEG_BOTTOM = 15;
-const FOOT_Y = 16;
+const MONITOR_X = 2;
+const MONITOR_Y = 3;
+const TORSO_X = 3;
+const TORSO_Y = 12;
+const LEG_TOP = 17;
+const LEG_BOTTOM = 17;
+const FOOT_Y = 18;
 
-export type ArmStyle = "down" | "hip" | "up" | "cupHigh" | "cupLow";
+export type ArmStyle = "down" | "hip" | "knee" | "up" | "cupHigh" | "cupLow";
 export type Limb = { readonly shift: number; readonly lift: number };
 
+const SCREEN_LINE = "fsssssssf";
+const MONITOR: readonly string[] = [
+  ".fffffff.",
+  ...Array.from({ length: 7 }, (): string => SCREEN_LINE),
+  ".fffffff.",
+];
+const ROUNDED: readonly string[] = MONITOR.map((row, index) =>
+  index === 1 || index === 7 ? "ffsssssff" : row,
+);
+
 const HEAD_ROWS: Readonly<Record<HeadStyle, readonly string[]>> = {
-  crt: ["kkkkkkk", "kewewek", "kewewek", "kkkkkkk", "kkeeekk", "kkkkkkk"],
-  rounded: [".kkkkk.", "kkkkkkk", "kkwkwkk", "kkkkkkk", "kkeeekk", ".kkkkk."],
-  visor: ["kkkkkkk", "eweeewe", "kkkkkkk", "kkkkkkk", "kkeeekk", "kkkkkkk"],
+  crt: MONITOR,
+  rounded: ROUNDED,
+  visor: MONITOR.map((row) => row.replace(/f/g, "A")),
 };
 
 const ANTENNA_TIP_X: Readonly<Record<Antenna, number>> = { straight: 6, left: 4, right: 8 };
@@ -40,19 +49,22 @@ function onRow(xs: readonly number[], y: number, ch: string): Cell[] {
   return xs.map((x): Cell => [x, y, ch]);
 }
 
-export function headCells(style: HeadStyle, closed: boolean): Cell[] {
-  const cells = rowCells(HEAD_X, HEAD_Y, HEAD_ROWS[style]).map(
-    ([x, y, ch]): Cell => (closed && ch === "w" ? [x, y, "e"] : [x, y, ch]),
-  );
-  return cells;
+function onColumn(x: number, from: number, to: number, ch: string): Cell[] {
+  return span(from, to).map((y): Cell => [x, y, ch]);
+}
+
+function block(xs: readonly number[], from: number, to: number, ch: string): Cell[] {
+  return xs.flatMap((x) => onColumn(x, from, to, ch));
+}
+
+export function headCells(style: HeadStyle): Cell[] {
+  return rowCells(MONITOR_X, MONITOR_Y, HEAD_ROWS[style]);
 }
 
 export function antennaCells(antenna: Antenna): Cell[] {
-  const x = ANTENNA_TIP_X[antenna];
-  return [
-    [x, 1, "X"],
-    [x, 2, "k"],
-  ];
+  const tip = ANTENNA_TIP_X[antenna];
+  const bulb = span(tip - 1, tip + 1).map((x): Cell => [x, 1, "A"]);
+  return [...bulb, [tip, 2, "k"]];
 }
 
 export function antennaTipX(antenna: Antenna): number {
@@ -60,20 +72,15 @@ export function antennaTipX(antenna: Antenna): number {
 }
 
 export function torsoCells(): Cell[] {
-  const chest: Cell[] = [
-    [6, 10, "C"],
-    [5, 11, "w"],
-    [7, 11, "w"],
-  ];
-  const body = rowCells(TORSO_X, TORSO_Y, ["ttttt", "ttttt", "ttttt", "ttttt"]);
-  return [...body, ...onRow(span(TORSO_X, 12 - TORSO_X), HIP_Y, "p"), ...chest];
+  const body = rowCells(TORSO_X, TORSO_Y, [".bbbbb.", "bbbbbbb", "bbbbbbb", "bbbbbbb", "bbbbbbb"]);
+  return [...body, [5, 13, "A"], [6, 13, "p"], [7, 13, "w"], ...onRow([5, 6, 7], 14, "p")];
 }
 
 function legColumns(side: "left" | "right", body: BodyStyle): number[] {
   if (body === "stout") {
     return side === "left" ? [4, 5] : [7, 8];
   }
-  return side === "left" ? [5] : [7];
+  return side === "left" ? [4] : [8];
 }
 
 export function legCells(side: "left" | "right", body: BodyStyle, limb: Limb): Cell[] {
@@ -83,56 +90,39 @@ export function legCells(side: "left" | "right", body: BodyStyle, limb: Limb): C
 }
 
 export function sitLegCells(body: BodyStyle): Cell[] {
-  const thigh = onRow(span(TORSO_X, 12 - TORSO_X), LEG_TOP, "p");
-  const shins = [...legColumns("left", body), ...legColumns("right", body)];
-  return [...thigh, ...onRow(shins, LEG_BOTTOM, "p"), ...onRow(shins, FOOT_Y, "k")];
+  const thigh = onRow(span(3, 9), LEG_TOP, "p");
+  const feet = [...legColumns("left", body), ...legColumns("right", body)];
+  return [...thigh, ...onRow(feet, FOOT_Y, "k")];
 }
 
-function armColumns(side: "left" | "right", body: BodyStyle): number[] {
-  const outer = body === "stout" ? [1, 2] : [1];
-  return side === "left" ? outer : outer.map((x) => 12 - x);
+function shoulder(side: "left" | "right", outer: number): Cell[] {
+  const inner = side === "left" ? 2 : 10;
+  return [
+    [inner, 12, "b"],
+    [outer, 12, "w"],
+  ];
 }
 
-export function armCells(side: "left" | "right", body: BodyStyle, style: ArmStyle): Cell[] {
-  const cols = armColumns(side, body);
-  const outer = side === "left" ? Math.min(...cols) : Math.max(...cols);
-  const inner = side === "left" ? Math.max(...cols) + 1 : Math.min(...cols) - 1;
-  const shoulder = onRow(cols, 9, "p");
+export function armCells(side: "left" | "right", style: ArmStyle): Cell[] {
+  const cols = side === "left" ? [1, 2] : [10, 11];
+  const outer = side === "left" ? 1 : 11;
   switch (style) {
     case "down":
-      return [
-        ...shoulder,
-        ...onRow(cols, 10, "t"),
-        ...onRow(cols, 11, "t"),
-        ...onRow(cols, 12, "t"),
-        ...onRow(cols, 13, "k"),
-      ];
+      return [...shoulder(side, outer), ...block(cols, 13, 14, "h")];
     case "hip":
-      return [...shoulder, ...onRow(cols, 10, "t"), ...onRow(cols, 11, "t"), [inner, 12, "k"]];
+      return [...shoulder(side, outer), ...onRow(cols, 13, "h")];
+    case "knee":
+      return [...shoulder(side, outer), ...block(cols, 13, 15, "b"), ...onRow(cols, 16, "h")];
     case "up":
-      return [
-        [outer, 5, "k"],
-        [outer, 6, "t"],
-        [outer, 7, "t"],
-        [outer, 8, "t"],
-        [outer, 9, "p"],
-      ];
+      return [[outer, 4, "h"], ...onColumn(outer, 5, 9, "b")];
     case "cupHigh":
-      return [
-        ...shoulder,
-        ...onRow(cols, 10, "t"),
-        ...onRow(cols, 11, "C"),
-        ...onRow(cols, 12, "W"),
-      ];
+      return [[outer, 6, "W"], [outer, 7, "W"], [outer, 8, "h"], ...onColumn(outer, 9, 11, "b")];
     case "cupLow":
       return [
-        ...shoulder,
-        ...onRow(cols, 10, "t"),
-        ...onRow(cols, 11, "t"),
-        ...onRow(cols, 12, "t"),
-        ...onRow(cols, 13, "k"),
-        ...onRow(cols, 14, "C"),
-        ...onRow(cols, 15, "W"),
+        [outer, 9, "W"],
+        [outer, 10, "W"],
+        [outer, 11, "h"],
+        [outer, 12, "b"],
       ];
     default: {
       const unhandled: never = style;
@@ -145,12 +135,18 @@ export const NOTES: readonly Cell[] = NOTE_CELLS;
 
 const ACCESSORY_CELLS: Readonly<Record<Accessory, readonly Cell[]>> = {
   none: [],
-  shades: onRow(span(3, 9), 4, "X"),
-  hat: onRow(span(3, 9), 2, "X"),
-  headphones: [...onRow(span(3, 9), 2, "X"), [2, 4, "X"], [2, 5, "X"], [10, 4, "X"], [10, 5, "X"]],
+  shades: onRow(span(3, 9), MONITOR_Y, "A"),
+  hat: onRow(span(4, 8), 2, "A"),
+  headphones: [
+    [1, 5, "A"],
+    [1, 6, "A"],
+    [11, 5, "A"],
+    [11, 6, "A"],
+  ],
   "glow-stick": [
-    [11, 13, "X"],
-    [11, 14, "X"],
+    [11, 12, "A"],
+    [11, 13, "A"],
+    [11, 14, "A"],
   ],
 };
 

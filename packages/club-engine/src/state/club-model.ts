@@ -5,7 +5,7 @@ import type { Tile } from "../mathematics/iso";
 import { createRng, hashString, type Rng } from "../mathematics/rng";
 import { type Activity, tickActivity, WANDER_MAX_MS, WANDER_MIN_MS } from "./activities";
 import { type Bubble, enqueueBubble, tickBubbles } from "./bubble-queue";
-import { chooseTile, walkTo } from "./routing";
+import { chooseTile, walkTo, walkToZone } from "./routing";
 import { greetNewcomer, type Moment, type MomentKind, startMoment, tickSocial } from "./social";
 import { type ZoneId, zoneForState } from "./zones";
 
@@ -89,8 +89,10 @@ function placeAgent(model: ClubModel, source: PublicAgent, atDoor: boolean): voi
   model.agents.set(source.id, draft);
   const target = chooseTile(model, draft, zone);
   if (atDoor) {
-    walkTo(model, draft, target);
-  } else {
+    if (target) {
+      walkTo(model, draft, target);
+    }
+  } else if (target) {
     draft.tile = target;
   }
 }
@@ -125,7 +127,7 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       if (zone !== agent.zone) {
         agent.zone = zone;
         agent.activity = null;
-        walkTo(model, agent, chooseTile(model, agent, zone));
+        walkToZone(model, agent, zone);
       } else {
         agent.shown = message.state;
         settleArrival(agent);

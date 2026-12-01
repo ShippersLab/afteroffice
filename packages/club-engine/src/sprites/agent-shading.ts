@@ -5,6 +5,12 @@ import { Pixels } from "./pixels";
 
 type Material = { readonly base: number; readonly shaded: boolean };
 type Shade = 0 | 1 | 2;
+export type FigureTones = {
+  readonly body: number;
+  readonly frame: number;
+  readonly screen: number;
+  readonly accent: number;
+};
 
 const LIGHT_MIX = 0.35;
 const SHADOW_MIX = 0.4;
@@ -22,15 +28,16 @@ function tones(base: number): readonly [number, number, number] {
   return [mix(base, 0xffffff, LIGHT_MIX), base, mix(base, COLOR.ink, SHADOW_MIX)];
 }
 
-function materials(accent: number): Readonly<Record<string, Material>> {
+function materials(figure: FigureTones): Readonly<Record<string, Material>> {
   return {
+    b: { base: figure.body, shaded: true },
+    f: { base: figure.frame, shaded: true },
+    s: { base: figure.screen, shaded: false },
+    h: { base: COLOR.lilac, shaded: true },
     k: { base: COLOR.lilac, shaded: true },
-    t: { base: COLOR.ultraviolet, shaded: true },
     p: { base: COLOR.haze, shaded: true },
-    X: { base: accent, shaded: true },
     W: { base: COLOR.ivory, shaded: true },
-    C: { base: COLOR.cyan, shaded: true },
-    e: { base: COLOR.ink, shaded: false },
+    A: { base: figure.accent, shaded: false },
     w: { base: COLOR.ivory, shaded: false },
     N: { base: COLOR.cyan, shaded: false },
   };
@@ -102,9 +109,9 @@ function withOutline(colors: (number | null)[][]): (number | null)[][] {
   return outlined;
 }
 
-export function compileFigure(cells: readonly Cell[], accent: number): Pixels {
+export function compileFigure(cells: readonly Cell[], figure: FigureTones): Pixels {
   const grid = gridFrom(cells);
-  const palette = materials(accent);
+  const palette = materials(figure);
   const colors = grid.map((row, y) => row.map((_, x) => colorOf(grid, x, y, palette)));
   const outlined = withOutline(colors);
   const pixels = new Pixels(AGENT_W, AGENT_H);

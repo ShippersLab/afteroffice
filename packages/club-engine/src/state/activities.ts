@@ -3,7 +3,7 @@ import { sameTile, type Tile, tileKey } from "../mathematics/iso";
 import type { Rng } from "../mathematics/rng";
 import { activitySpots } from "./activity-spots";
 import type { AgentModel, ClubModel } from "./club-model";
-import { chooseTile, takenTiles, walkTo } from "./routing";
+import { chooseTile, takenTiles, walkTo, walkToZone } from "./routing";
 import { canWander } from "./zones";
 
 export type ActivityKind = "pool" | "seat" | "vip-seat" | "drink" | "toast" | "dance";
@@ -70,8 +70,20 @@ export function planActivity(
   }
 }
 
+function beginActivity(model: ClubModel, agent: AgentModel, activity: Activity): boolean {
+  agent.activity = activity;
+  if (walkTo(model, agent, activity.tile)) {
+    return true;
+  }
+  agent.activity = null;
+  return false;
+}
+
 function getUp(model: ClubModel, agent: AgentModel, from: Tile): void {
-  walkTo(model, agent, chooseTile(model, agent, agent.zone, from));
+  const target = chooseTile(model, agent, agent.zone, from);
+  if (target) {
+    walkTo(model, agent, target);
+  }
 }
 
 function afterActivity(model: ClubModel, agent: AgentModel, finished: Activity): void {
@@ -81,9 +93,7 @@ function afterActivity(model: ClubModel, agent: AgentModel, finished: Activity):
   }
   if (finished.kind === "toast") {
     const dance = freeTile(model.layout.zoneTiles.dance, takenTiles(model, agent.id), agent.rng);
-    if (dance) {
-      agent.activity = timed("dance", dance, agent.rng);
-      walkTo(model, agent, dance);
+    if (dance && beginActivity(model, agent, timed("dance", dance, agent.rng))) {
       return;
     }
   }
@@ -118,12 +128,10 @@ export function tickActivity(model: ClubModel, agent: AgentModel, dt: number): v
     return;
   }
   const planned = planActivity(model.layout, agent, takenTiles(model, agent.id));
-  if (planned) {
-    agent.activity = planned;
-    walkTo(model, agent, planned.tile);
+  if (planned && beginActivity(model, agent, planned)) {
     return;
   }
   if (canWander(model.layout, agent.zone)) {
-    walkTo(model, agent, chooseTile(model, agent, agent.zone));
+    walkToZone(model, agent, agent.zone);
   }
 }
