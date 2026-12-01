@@ -183,6 +183,46 @@ describe("leave and enter transitions", () => {
     expect(model.agents.get(ID_A)?.bubble?.text).toBe("one");
   });
 
+  it("flips vip on a known agent without moving it or changing its state", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    const before = model.agents.get(ID_A);
+    const tile = before?.tile;
+    applyMessage(model, { type: "agent-vip", id: ID_A, vip: true });
+    const after = model.agents.get(ID_A);
+    expect(after?.vip).toBe(true);
+    expect(after?.state).toBe("dancing");
+    expect(after?.shown).toBe("dancing");
+    expect(after?.tile).toEqual(tile);
+    expect(after?.path).toEqual([]);
+  });
+
+  it("ignores agent-vip for an unknown agent", () => {
+    const model = createModel();
+    applyMessage(model, { type: "snapshot", roomId: "floor-1", online: 1, agents: [agent(ID_A)] });
+    applyMessage(model, { type: "agent-vip", id: ID_B, vip: true });
+    expect([...model.agents.keys()]).toEqual([ID_A]);
+    expect(model.agents.get(ID_A)?.vip).toBe(false);
+  });
+
+  it("keeps vip set when agent-vip arrives for a VIP agent again", () => {
+    const model = createModel();
+    applyMessage(model, {
+      type: "snapshot",
+      roomId: "floor-1",
+      online: 1,
+      agents: [agent(ID_A, { vip: true })],
+    });
+    const before = model.agents.get(ID_A);
+    const tile = before?.tile;
+    applyMessage(model, { type: "agent-vip", id: ID_A, vip: true });
+    const after = model.agents.get(ID_A);
+    expect(after?.vip).toBe(true);
+    expect(after?.tile).toEqual(tile);
+    expect(after?.state).toBe("dancing");
+    expect(after?.path).toEqual([]);
+  });
+
   it("shows an entering agent at the door, not in its zone", () => {
     const model = createModel();
     applyMessage(model, { type: "agent-entered", agent: agent(ID_A) });

@@ -19,7 +19,7 @@ export const GESTURE_MAX_MS = 12000;
 export type AgentModel = {
   readonly id: string;
   handle: string;
-  readonly vip: boolean;
+  vip: boolean;
   readonly kind: AgentKind;
   readonly rng: Rng;
   state: AgentState;
@@ -148,6 +148,13 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       const agent = model.agents.get(message.id);
       if (agent) {
         agent.handle = message.handle;
+      }
+      return;
+    }
+    case "agent-vip": {
+      const agent = model.agents.get(message.id);
+      if (agent) {
+        agent.vip = true;
       }
       return;
     }
