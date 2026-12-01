@@ -33,4 +33,10 @@ describe("LiveMessageSchema", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("accepts an agent vip message and rejects vip false", () => {
+    const message = { type: "agent-vip", id: AGENT_ID, vip: true };
+    expect(LiveMessageSchema.parse(message)).toEqual(message);
+    expect(LiveMessageSchema.safeParse({ ...message, vip: false }).success).toBe(false);
+  });
 });

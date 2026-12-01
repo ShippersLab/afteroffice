@@ -46,6 +46,7 @@ export {
   AgentLeftMessageSchema,
   AgentRenamedMessageSchema,
   AgentStateSchema,
+  AgentVipMessageSchema,
   BubbleMessageSchema,
   type LiveMessage,
   LiveMessageSchema,

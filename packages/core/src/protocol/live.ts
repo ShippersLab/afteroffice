@@ -58,6 +58,12 @@ export const BubbleMessageSchema = z.strictObject({
   text: z.string().min(1).max(MAX_BUBBLE_LENGTH),
 });
 
+export const AgentVipMessageSchema = z.strictObject({
+  type: z.literal("agent-vip"),
+  id: PublicAgentIdSchema,
+  vip: z.literal(true),
+});
+
 export const OnlineMessageSchema = z.strictObject({
   type: z.literal("online"),
   online: OnlineCountSchema,
@@ -69,6 +75,7 @@ export const LiveMessageSchema = z.discriminatedUnion("type", [
   AgentChangedMessageSchema,
   AgentLeftMessageSchema,
   AgentRenamedMessageSchema,
+  AgentVipMessageSchema,
   BubbleMessageSchema,
   OnlineMessageSchema,
 ]);
