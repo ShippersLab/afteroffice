@@ -1,5 +1,5 @@
-import type { AgentState, LiveMessage } from "@afteroffice/core";
-import { Application, type Ticker } from "pixi.js";
+import type { AgentKind, AgentState, LiveMessage } from "@afteroffice/core";
+import { Application, type PointData, type Ticker } from "pixi.js";
 import "pixi.js/unsafe-eval";
 import { AgentLayer } from "../agents/agent-layer";
 import { EmoteLayer } from "../agents/emote-layer";
@@ -9,13 +9,15 @@ import { buildScene, type ClubScene } from "../scene/scene-builder";
 import { loadSponsorLogos } from "../scene/sponsor-logo";
 import { COLOR } from "../sprites/palette";
 import { releaseTextures, retainTextures } from "../sprites/textures";
-import { applyMessage, createModel, tickModel } from "../state/club-model";
+import { applyMessage, createModel, isListed, tickModel } from "../state/club-model";
 import { captureClub } from "./capture";
+import { createFollowCamera } from "./follow-camera";
 import { createViewport, WORLD_ORIGIN } from "./viewport";
 
 export type SelectedAgent = {
   readonly id: string;
   readonly handle: string;
+  readonly kind: AgentKind;
   readonly state: AgentState;
   readonly vip: boolean;
   readonly walking: boolean;
@@ -24,6 +26,7 @@ export type SelectedAgent = {
 export type ClubView = {
   apply(message: LiveMessage): void;
   clearSelection(): void;
+  selectHandle(handle: string): void;
   capture(): Promise<Blob | null>;
   destroy(): void;
 };
@@ -68,16 +71,30 @@ export async function mountClub(
   });
 
   retainTextures();
-  const { viewport, dispose } = createViewport(app, reducedMotion, wheelScope);
+  const { viewport, dispose } = createViewport(app, reducedMotion, wheelScope, {
+    onDrag: () => follow.release(),
+    onZoom: () => follow.stop(),
+  });
+  const follow = createFollowCamera(viewport, app.ticker, reducedMotion);
   const logos = await loadSponsorLogos();
   let model = createModel(MAIN_LAYOUT);
   let hoveredId = "";
   let selectedId = "";
   let selectedKey = "";
+  let pendingHandle = "";
+  const anchorOf = (id: string): PointData | null => {
+    const local = layer.positionOf(id);
+    return local ? { x: local.x + scene.root.x, y: local.y + scene.root.y } : null;
+  };
   const select = (id: string): void => {
     selectedId = id;
     selectedKey = "";
     layer.setSelected(id);
+    if (id === "") {
+      follow.release();
+      return;
+    }
+    follow.start(() => anchorOf(id));
   };
   const handlers = {
     hover: (id: string, over: boolean): void => {
@@ -131,6 +148,15 @@ export async function mountClub(
   };
 
   const announceSelection = (): void => {
+    if (pendingHandle !== "") {
+      const target = [...model.agents.values()].find(
+        (candidate) => candidate.handle === pendingHandle && isListed(candidate),
+      );
+      if (target) {
+        pendingHandle = "";
+        select(target.id);
+      }
+    }
     if (selectedId === "") {
       return;
     }
@@ -147,6 +173,7 @@ export async function mountClub(
       options.onSelectAgent?.({
         id: agent.id,
         handle: agent.handle,
+        kind: agent.kind,
         state: agent.shown,
         vip: agent.vip,
         walking,
@@ -181,6 +208,9 @@ export async function mountClub(
     clearSelection() {
       select("");
     },
+    selectHandle(handle) {
+      pendingHandle = handle;
+    },
     capture: () => {
       const subject = layer.positionOf(selectedId);
       return subject ? captureClub(app, scene.root, subject) : Promise.resolve(null);
@@ -191,6 +221,7 @@ export async function mountClub(
       }
       destroyed = true;
       app.ticker.remove(onTick);
+      follow.dispose();
       dispose();
       for (const restoreScrollStyle of restoreScrollStyles) {
         restoreScrollStyle();

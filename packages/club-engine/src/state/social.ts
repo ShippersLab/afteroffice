@@ -41,6 +41,7 @@ function reach(a: AgentModel, b: AgentModel): number {
 function available(model: ClubModel, agent: AgentModel): boolean {
   return (
     agent.moment === null &&
+    agent.activity === null &&
     !agent.leaving &&
     agent.path.length === 0 &&
     agent.calmUntil <= model.time

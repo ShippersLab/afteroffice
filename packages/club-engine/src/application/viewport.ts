@@ -70,10 +70,16 @@ function wheelPixels(event: WheelEvent, pageHeight: number): number {
   return event.deltaY;
 }
 
+export type ViewportInput = {
+  onDrag?: () => void;
+  onZoom?: () => void;
+};
+
 export function createViewport(
   app: Application,
   reducedMotion: boolean,
   wheelTarget: HTMLElement = app.canvas,
+  input: ViewportInput = {},
 ): ClubViewport {
   const viewport = new Viewport({
     screenWidth: app.screen.width,
@@ -95,6 +101,7 @@ export function createViewport(
   fitToScreen();
   viewport.on("drag-start", () => {
     userMoved = true;
+    input.onDrag?.();
   });
 
   let targetZoom = viewport.scale.x;
@@ -135,6 +142,7 @@ export function createViewport(
 
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
+    input.onZoom?.();
     const delta = wheelPixels(event, app.screen.height);
     if (delta === 0) {
       return;
@@ -192,6 +200,7 @@ export function createViewport(
     if (touches.size !== 2) {
       return;
     }
+    input.onZoom?.();
     const { distance, center } = measureTouches();
     tween = undefined;
     pinchCenter = center;

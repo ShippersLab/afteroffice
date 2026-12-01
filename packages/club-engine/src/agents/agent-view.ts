@@ -1,12 +1,15 @@
 import { Container, type FederatedPointerEvent, Rectangle, Sprite, type Texture } from "pixi.js";
 import { hashString } from "../mathematics/rng";
 import {
-  AGENT_H,
-  type AgentPose,
   agentPixels,
+  artKey,
+  dotPixels,
+  glowPixels,
   puddlePixels,
   shadowPixels,
 } from "../sprites/agent-art";
+import { antennaTipX } from "../sprites/agent-parts";
+import { ACCENTS, AGENT_H, type AgentPose, type Look } from "../sprites/agent-types";
 import { bubblePixels, labelPixels } from "../sprites/label-art";
 import { momentPixels, ringPixels } from "../sprites/moment-art";
 import { COLOR } from "../sprites/palette";
@@ -16,16 +19,66 @@ import { cachedTexture, toTexture } from "../sprites/textures";
 import { bubbleAlpha } from "../state/bubble-queue";
 import { type AgentModel, isListed } from "../state/club-model";
 import type { MomentKind } from "../state/social";
-import { type Appearance, appearanceFor, poseForState, seatOffset } from "./agent-appearance";
+import { appearanceAt, appearanceFor, poseForState, seatOffset } from "./agent-appearance";
+import {
+  antennaBob,
+  blinkOn,
+  danceBounce,
+  danceFrame,
+  liftForActivity,
+  poseForActivity,
+  sipFrame,
+  walkFrame,
+} from "./agent-motion";
 import { depthFor, feetPosition, hopOffset } from "./movement";
 
 export const AGENT_SCALE = 3;
 const HEAD_ROOM = AGENT_H * AGENT_SCALE;
+const ANTENNA_Y = -16.5;
+const ANTENNA_ORIGIN_X = 6;
+const GLOW_ALPHA = 0.3;
 
-function agentTexture(look: Appearance, pose: AgentPose, frame: number): Texture {
-  return cachedTexture(`agent-${look.body}-${look.accessory}-${pose}-${frame}`, () =>
-    agentPixels(look.body, look.accessory, pose, frame),
+function agentTexture(look: Look, pose: AgentPose, frame: number, blink: boolean): Texture {
+  return cachedTexture(artKey(look, pose, frame, blink), () =>
+    agentPixels(look, pose, frame, blink),
   );
+}
+
+function frameFor(pose: AgentPose, timeMs: number, beat: number, reducedMotion: boolean): number {
+  switch (pose) {
+    case "dance":
+      return danceFrame(timeMs, beat, reducedMotion);
+    case "walk":
+      return walkFrame(timeMs, reducedMotion);
+    case "sip":
+      return sipFrame(timeMs, reducedMotion);
+    default:
+      return 0;
+  }
+}
+
+function bodyPose(agent: AgentModel, walking: boolean, moment: AgentModel["moment"]): AgentPose {
+  if (walking) {
+    return "walk";
+  }
+  if (agent.leaving) {
+    return "stand";
+  }
+  switch (moment?.kind) {
+    case "stretch":
+      return "stretch";
+    case "cheer":
+    case "celebrate":
+      return "cheer";
+    case "wave":
+      return "wave";
+    case "stumble":
+      return "stumble";
+    case "sip":
+      return "sip";
+    default:
+      return agent.activity ? poseForActivity(agent.activity.kind) : poseForState(agent.shown);
+  }
 }
 
 function zPixels(): Pixels {
@@ -108,24 +161,33 @@ export class AgentView {
   private badgeArt = false;
   private pressed: { x: number; y: number } | null = null;
   private readonly shadow = new Sprite();
+  private readonly glow = new Sprite();
   private readonly puddle = new Sprite();
   private readonly figure = new Sprite();
+  private readonly tip = new Sprite();
   private readonly sleepMark = new Sprite();
   private labelTexture: Texture | null = null;
   private labelHandle = "";
   private bubbleTexture: Texture | null = null;
   private bubbleText = "";
-  private look: Appearance = { body: 0, accessory: "none" };
+  private antenna: Look["antenna"] = "straight";
   agentId = "";
 
   constructor(handlers: AgentViewHandlers) {
     this.shadow.texture = cachedTexture("shadow", shadowPixels);
+    this.glow.texture = cachedTexture("glow", glowPixels);
+    this.tip.texture = cachedTexture("dot", dotPixels);
     this.puddle.texture = cachedTexture("puddle", puddlePixels);
     this.sleepMark.texture = cachedTexture("z", zPixels);
     for (const part of [this.shadow, this.puddle, this.figure]) {
       part.anchor.set(0.5, 1);
       part.scale.set(AGENT_SCALE);
     }
+    this.glow.anchor.set(0.5, 0.6);
+    this.glow.scale.set(AGENT_SCALE + 1);
+    this.glow.alpha = GLOW_ALPHA;
+    this.tip.anchor.set(0.5);
+    this.figure.addChild(this.tip);
     this.ring.texture = cachedTexture("ring", ringPixels);
     this.ring.anchor.set(0.5, 0.6);
     this.ring.scale.set(3);
@@ -142,7 +204,7 @@ export class AgentView {
     this.label.alpha = 0.9;
     this.bubble.anchor.set(0.5, 1);
     this.bubble.scale.set(2);
-    this.body.addChild(this.ring, this.puddle, this.shadow, this.figure, this.sleepMark);
+    this.body.addChild(this.ring, this.puddle, this.glow, this.shadow, this.figure, this.sleepMark);
     this.figure.eventMode = "static";
     this.figure.cursor = "pointer";
     this.figure.hitArea = HIT_AREA;
@@ -179,7 +241,7 @@ export class AgentView {
     this.facing = 1;
     this.hovered = false;
     this.selected = false;
-    this.look = appearanceFor(agent.id);
+    this.antenna = appearanceFor(agent.id).antenna;
     this.labelHandle = "";
     this.syncLabel(agent);
     this.clearBubble();
@@ -215,17 +277,28 @@ export class AgentView {
     this.syncLabel(agent);
     const feet = feetPosition(agent);
     const walking = agent.path.length > 0;
-    const pose: AgentPose = walking || agent.leaving ? "stand" : poseForState(agent.shown);
-    const frame = !reducedMotion && pose === "dance" ? Math.floor(timeMs / this.beat) % 2 : 0;
+    const moment = walking ? null : agent.moment;
+    const pose = bodyPose(agent, walking, moment);
+    const frame = frameFor(pose, timeMs, this.beat, reducedMotion);
+    const blink = blinkOn(timeMs, this.parity, reducedMotion);
+    const look = appearanceAt(agent.id, timeMs, reducedMotion);
     const breath =
       !reducedMotion && !walking && pose !== "dance" ? Math.floor(timeMs / 1000) % 2 : 0;
-    const moment = walking ? null : agent.moment;
     const hop = moment && !reducedMotion ? momentHop(moment.kind, timeMs, this.parity) : 0;
     const tap =
       !reducedMotion && !walking && pose === "door" ? (Math.floor(timeMs / 350) % 2) * 2 : 0;
+    const bounce = pose === "dance" ? danceBounce(frame, reducedMotion) : 0;
     const lift = walking
       ? hopOffset(agent)
-      : seatOffset(agent.shown, agent.vip) - breath - hop - tap;
+      : (agent.activity
+          ? liftForActivity(agent.activity.kind)
+          : seatOffset(agent.shown, agent.vip)) -
+        breath -
+        hop -
+        tap -
+        bounce;
+    this.updateAntenna(look, timeMs, reducedMotion);
+    this.glow.tint = ACCENTS[look.accent % ACCENTS.length] ?? COLOR.magenta;
     this.facing = reducedMotion
       ? 1
       : facingFor(agent, timeMs, hashString(agent.id) % 3, this.facing);
@@ -238,7 +311,7 @@ export class AgentView {
           : 3
         : 0;
     this.figure.x = wobble;
-    this.figure.texture = agentTexture(this.look, pose, frame);
+    this.figure.texture = agentTexture(look, pose, frame, blink);
     this.body.position.set(feet.x, feet.y);
     this.body.zIndex = depthFor(agent);
     this.figure.y = lift;
@@ -248,6 +321,12 @@ export class AgentView {
     this.updateSleepMark(pose, lift, timeMs, reducedMotion);
     this.updateOverlay(agent, feet.x, feet.y + lift);
     this.updateBadge(moment, feet.x, feet.y + lift, timeMs, reducedMotion);
+  }
+
+  private updateAntenna(look: Look, timeMs: number, reducedMotion: boolean): void {
+    const tipX = antennaTipX(this.antenna);
+    this.tip.position.set(tipX - ANTENNA_ORIGIN_X, ANTENNA_Y - antennaBob(timeMs, reducedMotion));
+    this.tip.tint = ACCENTS[look.accent % ACCENTS.length] ?? COLOR.magenta;
   }
 
   private updateRing(timeMs: number, reducedMotion: boolean): void {
@@ -301,7 +380,7 @@ export class AgentView {
     timeMs: number,
     reducedMotion: boolean,
   ): void {
-    this.sleepMark.visible = pose === "sleep";
+    this.sleepMark.visible = pose === "sit";
     if (!this.sleepMark.visible) {
       return;
     }

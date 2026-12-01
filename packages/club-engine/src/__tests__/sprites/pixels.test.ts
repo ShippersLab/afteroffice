@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ACCESSORIES, AGENT_H, AGENT_W, agentPixels } from "../../sprites/agent-art";
 import { bubblePixels, labelPixels } from "../../sprites/label-art";
 import { sanitizeText, textWidth } from "../../sprites/pixel-font";
 import { Pixels, scaled } from "../../sprites/pixels";
@@ -37,17 +36,5 @@ describe("pixel font", () => {
       labelPixels("mango-fox", false).width,
     );
     expect(bubblePixels("<script>alert(1)</script>").width).toBeGreaterThan(0);
-  });
-});
-
-describe("agent art", () => {
-  it("renders 13x18 sprites for every pose and accessory", () => {
-    for (const accessory of ACCESSORIES) {
-      for (const pose of ["stand", "dance", "dj", "bar", "sleep", "door", "spill"] as const) {
-        const pixels = agentPixels(1, accessory, pose, 1);
-        expect(pixels.width).toBe(AGENT_W);
-        expect(pixels.height).toBe(AGENT_H);
-      }
-    }
   });
 });

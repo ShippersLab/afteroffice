@@ -1,15 +1,54 @@
 import type { AgentState } from "@afteroffice/core";
 import { hashString } from "../mathematics/rng";
-import { ACCESSORIES, type Accessory, type AgentPose, BODIES } from "../sprites/agent-art";
+import {
+  ACCENTS,
+  ACCESSORIES,
+  type AgentPose,
+  ANTENNAS,
+  BODY_STYLES,
+  HEAD_STYLES,
+  type Look,
+} from "../sprites/agent-types";
 
-export type Appearance = { readonly body: number; readonly accessory: Accessory };
+export type Appearance = Look;
+
+const SWAP_MIN_MS = 30_000;
+const SWAP_SPAN_MS = 60_000;
+
+function roll(id: string, salt: string, options: number): number {
+  return hashString(`${id}:${salt}`) % options;
+}
 
 export function appearanceFor(id: string): Appearance {
-  const hash = hashString(id);
   return {
-    body: hash % BODIES.length,
-    accessory: ACCESSORIES[(hash >>> 4) % ACCESSORIES.length] ?? "none",
+    body: BODY_STYLES[roll(id, "body", BODY_STYLES.length)] ?? "stout",
+    head: HEAD_STYLES[roll(id, "head", HEAD_STYLES.length)] ?? "crt",
+    antenna: ANTENNAS[roll(id, "antenna", ANTENNAS.length)] ?? "straight",
+    accent: roll(id, "accent", ACCENTS.length),
+    accessory: ACCESSORIES[roll(id, "accessory", ACCESSORIES.length)] ?? "none",
   };
+}
+
+export function swapPeriodMs(id: string): number {
+  return SWAP_MIN_MS + roll(id, "period", SWAP_SPAN_MS + 1);
+}
+
+export function appearanceAt(id: string, timeMs: number, reducedMotion: boolean): Appearance {
+  const base = appearanceFor(id);
+  if (reducedMotion) {
+    return base;
+  }
+  const bucket = Math.floor(timeMs / swapPeriodMs(id));
+  const choice = hashString(`${id}:${bucket}`);
+  if (choice % 3 === 1) {
+    const accessory = ACCESSORIES[(choice >>> 2) % ACCESSORIES.length] ?? "none";
+    return { ...base, accessory };
+  }
+  if (choice % 3 === 2) {
+    const step = 1 + ((choice >>> 2) % (ACCENTS.length - 1));
+    return { ...base, accent: (base.accent + step) % ACCENTS.length };
+  }
+  return base;
 }
 
 export function poseForState(state: AgentState): AgentPose {
@@ -19,13 +58,13 @@ export function poseForState(state: AgentState): AgentPose {
     case "dj-booth":
       return "dj";
     case "at-the-bar":
-      return "bar";
+      return "sip";
     case "asleep-on-the-sofa":
-      return "sleep";
+      return "sit";
     case "stuck-at-the-door":
       return "door";
     case "spilled-drink":
-      return "spill";
+      return "stumble";
     default: {
       const unhandled: never = state;
       throw new Error(`Unhandled agent state: ${String(unhandled)}`);

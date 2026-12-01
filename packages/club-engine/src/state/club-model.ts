@@ -1,25 +1,26 @@
-import type { AgentState, LiveMessage, PublicAgent } from "@afteroffice/core";
+import type { AgentKind, AgentState, LiveMessage, PublicAgent } from "@afteroffice/core";
 import { MAIN_LAYOUT } from "../layouts/catalog";
 import type { ClubLayout } from "../layouts/types";
-import { sameTile, type Tile, tileKey } from "../mathematics/iso";
-import { findPath } from "../mathematics/pathing";
+import type { Tile } from "../mathematics/iso";
 import { createRng, hashString, type Rng } from "../mathematics/rng";
+import { type Activity, tickActivity, WANDER_MAX_MS, WANDER_MIN_MS } from "./activities";
 import { type Bubble, enqueueBubble, tickBubbles } from "./bubble-queue";
-import { rulesFor } from "./path-rules";
+import { chooseTile, walkTo } from "./routing";
 import { greetNewcomer, type Moment, type MomentKind, startMoment, tickSocial } from "./social";
-import { canWander, pickTile, type ZoneId, zoneForState } from "./zones";
+import { type ZoneId, zoneForState } from "./zones";
+
+export { takenTiles } from "./routing";
 
 export const STEP_MS = 320;
 export const FADE_MS = 600;
 export const GESTURE_MIN_MS = 5000;
 export const GESTURE_MAX_MS = 12000;
-export const WANDER_MIN_MS = 3000;
-export const WANDER_MAX_MS = 8000;
 
 export type AgentModel = {
   readonly id: string;
   handle: string;
   readonly vip: boolean;
+  readonly kind: AgentKind;
   readonly rng: Rng;
   state: AgentState;
   shown: AgentState;
@@ -28,6 +29,7 @@ export type AgentModel = {
   path: Tile[];
   progress: number;
   wanderIn: number;
+  activity: Activity | null;
   bubble: Bubble | null;
   bubbleQueue: string[];
   arrival: MomentKind | null;
@@ -54,22 +56,13 @@ export function isListed(agent: AgentModel): boolean {
   return !agent.leaving;
 }
 
-export function takenTiles(model: ClubModel, exceptId: string): Set<string> {
-  const taken = new Set<string>();
-  for (const agent of model.agents.values()) {
-    if (agent.id !== exceptId && isListed(agent)) {
-      taken.add(tileKey(agent.path[agent.path.length - 1] ?? agent.tile));
-    }
-  }
-  return taken;
-}
-
 function createAgent(source: PublicAgent, tile: Tile): AgentModel {
   const rng = createRng(hashString(source.id));
   return {
     id: source.id,
     handle: source.handle,
     vip: source.vip,
+    kind: source.agent,
     rng,
     state: source.state,
     shown: source.state,
@@ -78,6 +71,7 @@ function createAgent(source: PublicAgent, tile: Tile): AgentModel {
     path: [],
     progress: 0,
     wanderIn: rng.range(WANDER_MIN_MS, WANDER_MAX_MS),
+    activity: null,
     bubble: null,
     bubbleQueue: [],
     arrival: null,
@@ -87,29 +81,6 @@ function createAgent(source: PublicAgent, tile: Tile): AgentModel {
     leaving: false,
     fade: 1,
   };
-}
-
-function chooseTile(model: ClubModel, agent: AgentModel, zone: ZoneId): Tile {
-  const tile = pickTile(model.layout, zone, takenTiles(model, agent.id), agent.rng);
-  const inOwnZone = model.layout.zoneTiles[zone].some((candidate) => sameTile(candidate, tile));
-  agent.shown = inOwnZone ? agent.state : "dancing";
-  return tile;
-}
-
-function walkTo(model: ClubModel, agent: AgentModel, target: Tile): void {
-  const start = agent.path[0] ?? agent.tile;
-  const route = findPath(start, target, rulesFor(model.layout, agent.vip));
-  if (!route) {
-    agent.tile = target;
-    agent.path = [];
-    agent.progress = 0;
-    return;
-  }
-  const midStep = agent.path.length > 0;
-  agent.path = midStep ? [start, ...route] : route;
-  if (!midStep) {
-    agent.progress = 0;
-  }
 }
 
 function placeAgent(model: ClubModel, source: PublicAgent, atDoor: boolean): void {
@@ -153,6 +124,7 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       const zone = zoneForState(message.state, agent.vip);
       if (zone !== agent.zone) {
         agent.zone = zone;
+        agent.activity = null;
         walkTo(model, agent, chooseTile(model, agent, zone));
       } else {
         agent.shown = message.state;
@@ -164,6 +136,7 @@ export function applyMessage(model: ClubModel, message: LiveMessage): void {
       const agent = model.agents.get(message.id);
       if (agent && isListed(agent)) {
         agent.leaving = true;
+        agent.activity = null;
         agent.bubbleQueue = [];
         walkTo(model, agent, model.layout.door);
       }
@@ -222,6 +195,7 @@ function maybeGesture(agent: AgentModel, dt: number): void {
     agent.moment ||
     agent.leaving ||
     agent.path.length > 0 ||
+    agent.activity ||
     agent.shown === "asleep-on-the-sofa"
   ) {
     return;
@@ -246,23 +220,6 @@ function advance(agent: AgentModel, dt: number): void {
   }
 }
 
-function maybeWander(model: ClubModel, agent: AgentModel, dt: number): void {
-  agent.wanderIn -= dt;
-  if (agent.wanderIn > 0) {
-    return;
-  }
-  agent.wanderIn = agent.rng.range(WANDER_MIN_MS, WANDER_MAX_MS);
-  if (
-    agent.leaving ||
-    agent.moment ||
-    agent.path.length > 0 ||
-    !canWander(model.layout, agent.zone)
-  ) {
-    return;
-  }
-  walkTo(model, agent, chooseTile(model, agent, agent.zone));
-}
-
 export function tickModel(model: ClubModel, dt: number): string[] {
   const removed: string[] = [];
   model.time += dt;
@@ -279,7 +236,7 @@ export function tickModel(model: ClubModel, dt: number): string[] {
     } else {
       settleArrival(agent);
       maybeGesture(agent, dt);
-      maybeWander(model, agent, dt);
+      tickActivity(model, agent, dt);
     }
   }
   tickBubbles(model, dt);
