@@ -5925,6 +5925,7 @@ function isAllowedClubUrl(value) {
 // ../cli/src/client/http-client.ts
 var REQUEST_TIMEOUT_MS = 1500;
 var COMMAND_TIMEOUT_MS = 1e4;
+var VipResponseSchema = object({ vip: literal(true) });
 var JoinResponseSchema = object({
   handle: HandleSchema,
   token: string2().min(16).max(256)

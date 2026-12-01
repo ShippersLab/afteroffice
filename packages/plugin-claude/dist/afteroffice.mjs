@@ -5927,6 +5927,7 @@ function isAllowedClubUrl(value) {
 // ../cli/src/client/http-client.ts
 var REQUEST_TIMEOUT_MS = 1500;
 var COMMAND_TIMEOUT_MS = 1e4;
+var VipResponseSchema = object({ vip: literal(true) });
 var JoinResponseSchema = object({
   handle: HandleSchema,
   token: string2().min(16).max(256)
@@ -6047,6 +6048,14 @@ async function sendEventAs(identity, event) {
     return { ok: false, reason: "invalid-response", status: result.status };
   }
   return { ok: true, enter: enter.data };
+}
+async function redeemVip(identity, code) {
+  const result = await post(identity.url, "/v1/vip/redeem", { code }, identity.token, COMMAND_TIMEOUT_MS);
+  if (!result.ok) {
+    return result;
+  }
+  const parsed = VipResponseSchema.safeParse(result.body);
+  return parsed.success ? { ok: true } : { ok: false, reason: "invalid-response", status: result.status };
 }
 async function fetchWhere(handle, url = apiUrl()) {
   if (!isAllowedClubUrl(url)) {
@@ -6917,6 +6926,37 @@ async function runSimulate(args) {
   return 0;
 }
 
+// ../cli/src/commands/vip.ts
+var VIP_FAILURE_TEXT = {
+  403: "That code is not valid.",
+  429: "Too many wrong codes. Try again in 15 minutes.",
+  503: "VIP access is closed right now."
+};
+async function runVip(args) {
+  const identity = await readIdentity();
+  if (identity === undefined) {
+    process.stdout.write(`Not joined yet. Run: afteroffice join
+`);
+    return 1;
+  }
+  const [code] = args;
+  if (code === undefined || code.length === 0) {
+    process.stdout.write(`Usage: afteroffice vip <code>
+`);
+    return 1;
+  }
+  const result = await redeemVip(identity, code);
+  if (!result.ok) {
+    const known = result.status === null ? undefined : VIP_FAILURE_TEXT[result.status];
+    process.stderr.write(`${known ?? failureText(result.reason)}
+`);
+    return 1;
+  }
+  process.stdout.write(`VIP unlocked for ${identity.handle}.
+`);
+  return 0;
+}
+
 // ../cli/src/commands/whoami.ts
 async function runWhoami() {
   const identity = await readIdentity();
@@ -6932,7 +6972,7 @@ ${webUrl()}
 }
 
 // ../cli/src/main.ts
-var USAGE = `Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>
+var USAGE = `Usage: afteroffice <join|name <handle>|whoami|vip <code>|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>
 `;
 async function dispatch(command, args) {
   switch (command) {
@@ -6948,6 +6988,8 @@ async function dispatch(command, args) {
       return runName(args);
     case "whoami":
       return runWhoami();
+    case "vip":
+      return runVip(args);
     case "floor":
       return runFloor();
     case "leave":
