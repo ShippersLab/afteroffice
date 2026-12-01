@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RoomIdSchema } from "../rooms/rooms";
+import { HandleSchema } from "./events";
 
 export const FloorSummarySchema = z.strictObject({
   roomId: RoomIdSchema,
@@ -15,3 +16,10 @@ export const FloorsResponseSchema = z.strictObject({
 });
 
 export type FloorsResponse = z.infer<typeof FloorsResponseSchema>;
+
+export const WhereResponseSchema = z.strictObject({
+  handle: HandleSchema,
+  roomId: RoomIdSchema,
+});
+
+export type WhereResponse = z.infer<typeof WhereResponseSchema>;

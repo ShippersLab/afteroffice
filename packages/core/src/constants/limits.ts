@@ -4,7 +4,7 @@ export const AGENT_TIMEOUT_MS = 900_000;
 
 export const FLOOR_CAPACITY = 80;
 
-export const VIP_CAPACITY_PER_FLOOR = 12;
+export const VIP_CAPACITY_PER_FLOOR = 10;
 
 export const MIN_VISIBLE_FLOORS = 3;
 

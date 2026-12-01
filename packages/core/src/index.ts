@@ -37,6 +37,8 @@ export {
   FloorSummarySchema,
   type FloorsResponse,
   FloorsResponseSchema,
+  type WhereResponse,
+  WhereResponseSchema,
 } from "./protocol/floors";
 export {
   AgentChangedMessageSchema,
