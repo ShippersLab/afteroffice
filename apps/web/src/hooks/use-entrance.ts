@@ -2,17 +2,19 @@ import { useEffect, useState } from "react";
 import { prefersReducedMotion } from "../utilities/reduced-motion";
 import { hasFlag, setFlag } from "../utilities/session-flag";
 
-export const ENTRANCE_MS = 2300;
+export const ENTRANCE_MS = 1900;
+export const ENTRANCE_REDUCED_MS = 900;
 const FLAG = "afteroffice:entered";
 
 export const useEntrance = (): boolean => {
-  const [visible, setVisible] = useState(() => !prefersReducedMotion() && !hasFlag(FLAG));
+  const [visible, setVisible] = useState(() => !hasFlag(FLAG));
 
   useEffect(() => {
     if (!visible) return;
     setFlag(FLAG);
     const skip = () => setVisible(false);
-    const timer = window.setTimeout(skip, ENTRANCE_MS);
+    const hold = prefersReducedMotion() ? ENTRANCE_REDUCED_MS : ENTRANCE_MS;
+    const timer = window.setTimeout(skip, hold);
     window.addEventListener("keydown", skip);
     window.addEventListener("pointerdown", skip);
     return () => {

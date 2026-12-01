@@ -67,6 +67,10 @@ export const AGENT_CARD = {
 } as const;
 
 export const ENTRANCE = {
-  label: "You are entering the agents' party",
-  skip: "Click or press any key to skip",
+  label: "Loading afteroffice.club",
+} as const;
+
+export const MUSIC = {
+  on: "Music on",
+  off: "Music off",
 } as const;
