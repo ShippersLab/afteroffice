@@ -5710,6 +5710,10 @@ var FloorsResponseSchema = strictObject({
   online: number2().int().nonnegative(),
   floors: array(FloorSummarySchema).min(1)
 });
+var WhereResponseSchema = strictObject({
+  handle: HandleSchema,
+  roomId: RoomIdSchema
+});
 // ../core/src/state/agent-state.ts
 var AGENT_STATES = [
   "dancing",
@@ -5774,8 +5778,10 @@ var LiveMessageSchema = discriminatedUnion("type", [
   BubbleMessageSchema,
   OnlineMessageSchema
 ]);
-// ../cli/src/storage/identity-store.ts
-import { readFile, rm } from "fs/promises";
+// ../cli/src/storage/identity-lock.ts
+import { rm, stat, writeFile } from "fs/promises";
+import { join as join2 } from "path";
+import { setTimeout as sleep } from "timers/promises";
 
 // ../cli/src/storage/paths.ts
 import { homedir } from "os";
@@ -5804,7 +5810,8 @@ function webUrl() {
 }
 
 // ../cli/src/storage/secure-file.ts
-import { chmod, mkdir, rename, writeFile } from "fs/promises";
+import { randomUUID } from "crypto";
+import { chmod, mkdir, open as open2, rename } from "fs/promises";
 import { dirname } from "path";
 async function ensurePrivateDir(path) {
   await mkdir(path, { recursive: true, mode: 448 });
@@ -5812,12 +5819,76 @@ async function ensurePrivateDir(path) {
 }
 async function writePrivateJson(path, value) {
   await ensurePrivateDir(dirname(path));
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify(value), { mode: 384 });
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  const file = await open2(temp, "wx", 384);
+  try {
+    await file.writeFile(JSON.stringify(value));
+    await file.sync();
+  } finally {
+    await file.close();
+  }
   await rename(temp, path);
 }
 
+// ../cli/src/storage/identity-lock.ts
+var LOCK_WAIT_MS = 5000;
+var LOCK_STALE_MS = 1e4;
+var LOCK_RETRY_MS = 25;
+function lockPath() {
+  return join2(dataDir(), "identity.lock");
+}
+function isExistsError(error) {
+  return error instanceof Error && "code" in error && error.code === "EEXIST";
+}
+async function removeIfStale(path) {
+  try {
+    const info = await stat(path);
+    if (Date.now() - info.mtimeMs < LOCK_STALE_MS) {
+      return false;
+    }
+    await rm(path, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function acquire(path, deadline) {
+  try {
+    await writeFile(path, String(process.pid), { flag: "wx", mode: 384 });
+    return true;
+  } catch (error) {
+    if (!isExistsError(error)) {
+      return false;
+    }
+  }
+  if (await removeIfStale(path)) {
+    return acquire(path, deadline);
+  }
+  if (Date.now() >= deadline) {
+    return false;
+  }
+  await sleep(LOCK_RETRY_MS);
+  return acquire(path, deadline);
+}
+async function withIdentityLock(task) {
+  try {
+    await ensurePrivateDir(dataDir());
+  } catch {
+    return;
+  }
+  const path = lockPath();
+  if (!await acquire(path, Date.now() + LOCK_WAIT_MS)) {
+    return;
+  }
+  try {
+    return await task();
+  } finally {
+    await rm(path, { force: true });
+  }
+}
+
 // ../cli/src/storage/identity-store.ts
+import { readFile, rm as rm2 } from "fs/promises";
 var IdentitySchema = strictObject({
   handle: HandleSchema,
   token: string2().min(16).max(256),
@@ -5836,6 +5907,21 @@ async function writeIdentity(identity) {
   await writePrivateJson(identityPath(), IdentitySchema.parse(identity));
 }
 
+// ../cli/src/storage/url-policy.ts
+var LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
+function isAllowedClubUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "https:") {
+    return true;
+  }
+  return url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+}
+
 // ../cli/src/client/http-client.ts
 var REQUEST_TIMEOUT_MS = 1500;
 var COMMAND_TIMEOUT_MS = 1e4;
@@ -5845,6 +5931,9 @@ var JoinResponseSchema = object({
 });
 var RenameResponseSchema = object({ handle: HandleSchema });
 async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
+  if (!isAllowedClubUrl(url)) {
+    return { ok: false, reason: "insecure-url", status: null };
+  }
   try {
     const response = await fetch(`${url}${path}`, {
       method: "POST",
@@ -5866,6 +5955,9 @@ async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
   }
 }
 async function fetchFloors(url = apiUrl()) {
+  if (!isAllowedClubUrl(url)) {
+    return;
+  }
   try {
     const response = await fetch(`${url}/v1/floors`, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -5891,12 +5983,22 @@ async function requestJoin(url = apiUrl()) {
   }
   return { ok: true, identity: { ...parsed.data, url } };
 }
-async function join2() {
-  const result = await requestJoin();
-  if (result.ok) {
-    await writeIdentity(result.identity);
-  }
-  return result;
+async function joinLocked() {
+  const locked = await withIdentityLock(async () => {
+    const current = await readIdentity();
+    if (current !== undefined) {
+      return { ok: true, identity: current };
+    }
+    const result = await requestJoin();
+    if (result.ok) {
+      await writeIdentity(result.identity);
+    }
+    return result;
+  });
+  return locked ?? { ok: false, reason: "locked", status: null };
+}
+async function join3() {
+  return joinLocked();
 }
 var pendingJoin = null;
 async function ensureIdentity() {
@@ -5904,11 +6006,10 @@ async function ensureIdentity() {
   if (existing !== undefined) {
     return existing;
   }
-  pendingJoin ??= join2().finally(() => {
+  pendingJoin ??= join3().then((result) => result.ok ? result.identity : undefined).finally(() => {
     pendingJoin = null;
   });
-  const result = await pendingJoin;
-  return result.ok ? result.identity : undefined;
+  return pendingJoin;
 }
 async function renameHandle(identity, handle) {
   const checked = HandleSchema.safeParse(handle);
@@ -6048,8 +6149,8 @@ function mapOpenCodeTool(input) {
   };
 }
 // ../cli/src/session/session-store.ts
-import { readdir, readFile as readFile2, rm as rm2, stat } from "fs/promises";
-import { join as join3 } from "path";
+import { readdir, readFile as readFile2, rm as rm3, stat as stat2 } from "fs/promises";
+import { join as join4 } from "path";
 var MAX_SESSION_AGE_MS = 24 * 60 * 60 * 1000;
 var JSON_SUFFIX = ".json";
 var SessionRecordSchema = strictObject({
@@ -6059,7 +6160,7 @@ var SessionRecordSchema = strictObject({
   lastWorkAt: number2().int().nonnegative().optional()
 });
 function sessionPath(sessionId) {
-  return join3(sessionsDir(), `${sessionId}${JSON_SUFFIX}`);
+  return join4(sessionsDir(), `${sessionId}${JSON_SUFFIX}`);
 }
 async function readSession(sessionId) {
   try {
@@ -6074,7 +6175,7 @@ async function writeSession(sessionId, record) {
   await writePrivateJson(sessionPath(sessionId), SessionRecordSchema.parse(record));
 }
 async function removeSession(sessionId) {
-  await rm2(sessionPath(sessionId), { force: true });
+  await rm3(sessionPath(sessionId), { force: true });
 }
 async function listSessionIds() {
   try {
@@ -6091,7 +6192,7 @@ async function pruneSessions(now) {
   const ids = await listSessionIds();
   await Promise.all(ids.map(async (id) => {
     try {
-      const info = await stat(sessionPath(id));
+      const info = await stat2(sessionPath(id));
       if (now - info.mtimeMs > MAX_SESSION_AGE_MS) {
         await removeSession(id);
       }
@@ -6276,28 +6377,16 @@ async function reportSignal(harnessSessionId, agent, signal) {
 }
 // ../cli/src/utilities/failure-text.ts
 function failureText(reason) {
+  if (reason === "insecure-url") {
+    return `The club URL ${apiUrl()} is not allowed. Use https, or http only for localhost and 127.0.0.1.`;
+  }
+  if (reason === "locked") {
+    return "Another afteroffice process is setting up your identity. Try again in a moment.";
+  }
   if (reason === "network") {
     return `Could not reach the club at ${apiUrl()}. Set AFTEROFFICE_URL if the club moved, then try again.`;
   }
   return `Could not reach the club (${reason}). Try again later.`;
-}
-// ../cli/src/utilities/floor-summary.ts
-async function floorSummary() {
-  const ids = await listSessionIds();
-  const sessions = await Promise.all(ids.map((id) => readSession(id)));
-  const counts = new Map;
-  for (const session of sessions) {
-    if (session !== undefined) {
-      counts.set(session.roomId, (counts.get(session.roomId) ?? 0) + 1);
-    }
-  }
-  if (counts.size === 0) {
-    return "Your agent is not on the floor yet. It shows up when it starts working.";
-  }
-  const lines = [...counts.entries()].map(([floor, count]) => `You are on ${floor} (${count} session${count === 1 ? "" : "s"})`);
-  return `${lines.join(`
-`)}
-Watch the club: ${webUrl()}`;
 }
 // ../../node_modules/.bun/@opencode+plugin@2.2.5+d27624d49e034ddd/node_modules/@opencode/plugin/dist/promise/plugin.js
 function define(plugin) {
@@ -15711,7 +15800,7 @@ var Resolved = durable({
 });
 var Event17 = { Updated: Updated14, Resolved, Definitions: inventory(Updated14, Resolved) };
 // src/club-command.ts
-var USAGE = "Usage: /afteroffice:club join, name <handle>, whoami, floor or leave.";
+var USAGE = "Usage: /afteroffice:club join, name <handle>, whoami or leave. To see your floor, run afteroffice floor in your terminal.";
 var NAME_USAGE = "Usage: /afteroffice:club name <handle>.";
 var NOT_JOINED = "Not joined yet. Run /afteroffice:club join first.";
 var INVALID_HANDLE = "Pick a name with 3 to 32 characters: lowercase letters, digits and hyphens.";
@@ -15721,7 +15810,7 @@ async function joinClub() {
     return `Already joined the club as ${identity.handle}.
 ${webUrl()}`;
   }
-  const result = await join2();
+  const result = await join3();
   if (!result.ok) {
     return failureText(result.reason);
   }
@@ -15751,10 +15840,6 @@ async function whoami() {
   return identity === undefined ? NOT_JOINED : `${identity.handle}
 ${webUrl()}`;
 }
-async function floor() {
-  const identity = await readIdentity();
-  return identity === undefined ? NOT_JOINED : floorSummary();
-}
 async function leaveAll() {
   const identity = await readIdentity();
   if (identity === undefined) {
@@ -15775,9 +15860,6 @@ async function runClubCommand(text) {
     }
     if (verb === "whoami") {
       return await whoami();
-    }
-    if (verb === "floor") {
-      return await floor();
     }
     if (verb === "leave") {
       return await leaveAll();

@@ -10,4 +10,9 @@ describe("failureText", () => {
   it("keeps the reason for other failures", () => {
     expect(failureText("http")).toContain("http");
   });
+
+  it("explains the https rule and the lock", () => {
+    expect(failureText("insecure-url")).toContain("https");
+    expect(failureText("locked")).toContain("Try again");
+  });
 });

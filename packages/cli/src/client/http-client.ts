@@ -6,10 +6,14 @@ import {
   type FloorsResponse,
   FloorsResponseSchema,
   HandleSchema,
+  type WhereResponse,
+  WhereResponseSchema,
 } from "@afteroffice/core";
 import { z } from "zod";
+import { withIdentityLock } from "../storage/identity-lock";
 import { type Identity, readIdentity, writeIdentity } from "../storage/identity-store";
 import { apiUrl } from "../storage/paths";
+import { isAllowedClubUrl } from "../storage/url-policy";
 
 export const REQUEST_TIMEOUT_MS = 1500;
 
@@ -22,7 +26,9 @@ export type FailureReason =
   | "invalid-response"
   | "invalid-event"
   | "invalid-handle"
-  | "handle-taken";
+  | "handle-taken"
+  | "insecure-url"
+  | "locked";
 
 export type Failure = { ok: false; reason: FailureReason; status: number | null };
 
@@ -31,6 +37,10 @@ export type JoinResult = { ok: true; identity: Identity } | Failure;
 export type RenameResult = { ok: true; identity: Identity } | Failure;
 
 export type SendResult = { ok: true; enter: EnterResponse | null } | Failure;
+
+export type VipResult = { ok: true } | Failure;
+
+const VipResponseSchema = z.object({ vip: z.literal(true) });
 
 const JoinResponseSchema = z.object({
   handle: HandleSchema,
@@ -48,6 +58,9 @@ async function post(
   token?: string,
   timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<PostResult> {
+  if (!isAllowedClubUrl(url)) {
+    return { ok: false, reason: "insecure-url", status: null };
+  }
   try {
     const response = await fetch(`${url}${path}`, {
       method: "POST",
@@ -70,6 +83,9 @@ async function post(
 }
 
 export async function fetchFloors(url: string = apiUrl()): Promise<FloorsResponse | undefined> {
+  if (!isAllowedClubUrl(url)) {
+    return undefined;
+  }
   try {
     const response = await fetch(`${url}/v1/floors`, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -97,26 +113,38 @@ export async function requestJoin(url: string = apiUrl()): Promise<JoinResult> {
   return { ok: true, identity: { ...parsed.data, url } };
 }
 
-export async function join(): Promise<JoinResult> {
-  const result = await requestJoin();
-  if (result.ok) {
-    await writeIdentity(result.identity);
-  }
-  return result;
+async function joinLocked(): Promise<JoinResult> {
+  const locked = await withIdentityLock(async (): Promise<JoinResult> => {
+    const current = await readIdentity();
+    if (current !== undefined) {
+      return { ok: true, identity: current };
+    }
+    const result = await requestJoin();
+    if (result.ok) {
+      await writeIdentity(result.identity);
+    }
+    return result;
+  });
+  return locked ?? { ok: false, reason: "locked", status: null };
 }
 
-let pendingJoin: Promise<JoinResult> | null = null;
+export async function join(): Promise<JoinResult> {
+  return joinLocked();
+}
+
+let pendingJoin: Promise<Identity | undefined> | null = null;
 
 export async function ensureIdentity(): Promise<Identity | undefined> {
   const existing = await readIdentity();
   if (existing !== undefined) {
     return existing;
   }
-  pendingJoin ??= join().finally(() => {
-    pendingJoin = null;
-  });
-  const result = await pendingJoin;
-  return result.ok ? result.identity : undefined;
+  pendingJoin ??= join()
+    .then((result) => (result.ok ? result.identity : undefined))
+    .finally(() => {
+      pendingJoin = null;
+    });
+  return pendingJoin;
 }
 
 export async function renameHandle(identity: Identity, handle: string): Promise<RenameResult> {
@@ -162,10 +190,49 @@ export async function sendEventAs(identity: Identity, event: ClubEvent): Promise
   return { ok: true, enter: enter.data };
 }
 
+export async function redeemVip(identity: Identity, code: string): Promise<VipResult> {
+  const result = await post(
+    identity.url,
+    "/v1/vip/redeem",
+    { code },
+    identity.token,
+    COMMAND_TIMEOUT_MS,
+  );
+  if (!result.ok) {
+    return result;
+  }
+  const parsed = VipResponseSchema.safeParse(result.body);
+  return parsed.success
+    ? { ok: true }
+    : { ok: false, reason: "invalid-response", status: result.status };
+}
+
 export async function sendEvent(event: ClubEvent): Promise<SendResult> {
   const identity = await readIdentity();
   if (identity === undefined) {
     return { ok: false, reason: "no-identity", status: null };
   }
   return sendEventAs(identity, event);
+}
+
+export async function fetchWhere(
+  handle: string,
+  url: string = apiUrl(),
+): Promise<WhereResponse | undefined> {
+  if (!isAllowedClubUrl(url)) {
+    return undefined;
+  }
+  try {
+    const response = await fetch(`${url}/v1/where/${encodeURIComponent(handle)}`, {
+      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const body: unknown = await response.json();
+    const parsed = WhereResponseSchema.safeParse(body);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }

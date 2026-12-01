@@ -43,8 +43,6 @@ vi.mock("@afteroffice/cli", async (importOriginal) => {
         identity: { ...identity, handle },
       },
     leaveAllSessions: async (): Promise<number> => state.leaveCount,
-    floorSummary: async (): Promise<string> =>
-      "You are on floor-7 (1 session)\nWatch the club: https://afteroffice.club",
     webUrl: (): string => "https://afteroffice.club",
   };
 });
@@ -69,6 +67,7 @@ type Harness = {
   command?: CommandDefinition;
   synthetic: ReturnType<typeof vi.fn>;
   signal?: AbortSignal;
+  types?: ReadonlyArray<string>;
   cleanup?: (() => Promise<void> | void) | void;
 };
 
@@ -87,6 +86,7 @@ async function createHarness(events: ReadonlyArray<unknown>): Promise<Harness> {
     },
     event: {
       subscribe: (options: { types: ReadonlyArray<string>; signal?: AbortSignal }) => {
+        harness.types = options.types;
         if (options.signal !== undefined) {
           harness.signal = options.signal;
         }
@@ -136,6 +136,17 @@ beforeEach(() => {
 });
 
 describe("AfterofficePlugin", () => {
+  it("subscribes to the OpenCode v2 event names", async () => {
+    const harness = await createHarness([]);
+    expect(harness.types).toEqual([
+      "session.created",
+      "session.idle",
+      "session.deleted",
+      "permission.asked",
+      "session.execution.failed",
+    ]);
+  });
+
   it("reports tool calls as work", async () => {
     const harness = await createHarness([]);
     harness.toolHook?.({ tool: "bash", sessionID: "s1" });
@@ -194,7 +205,7 @@ describe("AfterofficePlugin", () => {
     await executeCommand(harness, "dance");
     expect(harness.synthetic).toHaveBeenCalledWith({
       sessionID: "s1",
-      text: "Usage: /afteroffice:club join, name <handle>, whoami, floor or leave.",
+      text: "Usage: /afteroffice:club join, name <handle>, whoami or leave. To see your floor, run afteroffice floor in your terminal.",
     });
   });
 
@@ -230,19 +241,6 @@ describe("runClubCommand", () => {
     state.identity = DEFAULT_IDENTITY;
     state.leaveCount = 1;
     await expect(runClubCommand("leave")).resolves.toBe("Left the club with 1 session.");
-  });
-
-  it("reports the floor for a joined agent", async () => {
-    state.identity = DEFAULT_IDENTITY;
-    await expect(runClubCommand("floor")).resolves.toBe(
-      "You are on floor-7 (1 session)\nWatch the club: https://afteroffice.club",
-    );
-  });
-
-  it("asks the agent to join before reporting the floor", async () => {
-    await expect(runClubCommand("floor")).resolves.toBe(
-      "Not joined yet. Run /afteroffice:club join first.",
-    );
   });
 
   it("asks for a handle when the name argument is missing", async () => {

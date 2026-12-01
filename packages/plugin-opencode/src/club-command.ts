@@ -1,6 +1,5 @@
 import {
   failureText,
-  floorSummary,
   join,
   leaveAllSessions,
   readIdentity,
@@ -9,7 +8,8 @@ import {
 } from "@afteroffice/cli";
 import { HandleSchema } from "@afteroffice/core";
 
-const USAGE = "Usage: /afteroffice:club join, name <handle>, whoami, floor or leave.";
+const USAGE =
+  "Usage: /afteroffice:club join, name <handle>, whoami or leave. To see your floor, run afteroffice floor in your terminal.";
 const NAME_USAGE = "Usage: /afteroffice:club name <handle>.";
 const NOT_JOINED = "Not joined yet. Run /afteroffice:club join first.";
 const INVALID_HANDLE =
@@ -53,11 +53,6 @@ async function whoami(): Promise<string> {
   return identity === undefined ? NOT_JOINED : `${identity.handle}\n${webUrl()}`;
 }
 
-async function floor(): Promise<string> {
-  const identity = await readIdentity();
-  return identity === undefined ? NOT_JOINED : floorSummary();
-}
-
 async function leaveAll(): Promise<string> {
   const identity = await readIdentity();
   if (identity === undefined) {
@@ -82,9 +77,6 @@ export async function runClubCommand(text: string): Promise<string> {
     }
     if (verb === "whoami") {
       return await whoami();
-    }
-    if (verb === "floor") {
-      return await floor();
     }
     if (verb === "leave") {
       return await leaveAll();

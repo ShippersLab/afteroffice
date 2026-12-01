@@ -6,10 +6,11 @@ import { runLeave } from "./commands/leave";
 import { runName } from "./commands/name";
 import { runSetup } from "./commands/setup";
 import { runSimulate } from "./commands/simulate/simulate";
+import { runVip } from "./commands/vip";
 import { runWhoami } from "./commands/whoami";
 
 const USAGE =
-  "Usage: afteroffice <join|name <handle>|whoami|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>\n";
+  "Usage: afteroffice <join|name <handle>|whoami|vip <code>|floor|leave|hook <event> [agent]|setup <agent>|simulate --agents N>\n";
 
 async function dispatch(command: string | undefined, args: readonly string[]): Promise<number> {
   switch (command) {
@@ -25,6 +26,8 @@ async function dispatch(command: string | undefined, args: readonly string[]): P
       return runName(args);
     case "whoami":
       return runWhoami();
+    case "vip":
+      return runVip(args);
     case "floor":
       return runFloor();
     case "leave":

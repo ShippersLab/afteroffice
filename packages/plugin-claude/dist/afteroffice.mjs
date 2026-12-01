@@ -1,6 +1,3 @@
-// ../cli/src/storage/identity-store.ts
-import { readFile, rm } from "node:fs/promises";
-
 // ../core/src/constants/limits.ts
 var HEARTBEAT_INTERVAL_MS = 300000;
 // ../../node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
@@ -5618,6 +5615,9 @@ function superRefine(fn, params) {
 }
 // ../core/src/rooms/rooms.ts
 var RoomIdSchema = string2().regex(/^floor-[1-9][0-9]{0,4}$/);
+function floorNumber(roomId) {
+  return Number(roomId.slice("floor-".length));
+}
 
 // ../core/src/protocol/events.ts
 var AGENT_KINDS = [
@@ -5712,6 +5712,10 @@ var FloorsResponseSchema = strictObject({
   online: number2().int().nonnegative(),
   floors: array(FloorSummarySchema).min(1)
 });
+var WhereResponseSchema = strictObject({
+  handle: HandleSchema,
+  roomId: RoomIdSchema
+});
 // ../core/src/state/agent-state.ts
 var AGENT_STATES = [
   "dancing",
@@ -5776,6 +5780,11 @@ var LiveMessageSchema = discriminatedUnion("type", [
   BubbleMessageSchema,
   OnlineMessageSchema
 ]);
+// ../cli/src/storage/identity-lock.ts
+import { rm, stat, writeFile } from "node:fs/promises";
+import { join as join2 } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
 // ../cli/src/storage/paths.ts
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -5803,7 +5812,8 @@ function webUrl() {
 }
 
 // ../cli/src/storage/secure-file.ts
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, open as open2, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 async function ensurePrivateDir(path) {
   await mkdir(path, { recursive: true, mode: 448 });
@@ -5811,12 +5821,76 @@ async function ensurePrivateDir(path) {
 }
 async function writePrivateJson(path, value) {
   await ensurePrivateDir(dirname(path));
-  const temp = `${path}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify(value), { mode: 384 });
+  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  const file = await open2(temp, "wx", 384);
+  try {
+    await file.writeFile(JSON.stringify(value));
+    await file.sync();
+  } finally {
+    await file.close();
+  }
   await rename(temp, path);
 }
 
+// ../cli/src/storage/identity-lock.ts
+var LOCK_WAIT_MS = 5000;
+var LOCK_STALE_MS = 1e4;
+var LOCK_RETRY_MS = 25;
+function lockPath() {
+  return join2(dataDir(), "identity.lock");
+}
+function isExistsError(error) {
+  return error instanceof Error && "code" in error && error.code === "EEXIST";
+}
+async function removeIfStale(path) {
+  try {
+    const info = await stat(path);
+    if (Date.now() - info.mtimeMs < LOCK_STALE_MS) {
+      return false;
+    }
+    await rm(path, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function acquire(path, deadline) {
+  try {
+    await writeFile(path, String(process.pid), { flag: "wx", mode: 384 });
+    return true;
+  } catch (error) {
+    if (!isExistsError(error)) {
+      return false;
+    }
+  }
+  if (await removeIfStale(path)) {
+    return acquire(path, deadline);
+  }
+  if (Date.now() >= deadline) {
+    return false;
+  }
+  await sleep(LOCK_RETRY_MS);
+  return acquire(path, deadline);
+}
+async function withIdentityLock(task) {
+  try {
+    await ensurePrivateDir(dataDir());
+  } catch {
+    return;
+  }
+  const path = lockPath();
+  if (!await acquire(path, Date.now() + LOCK_WAIT_MS)) {
+    return;
+  }
+  try {
+    return await task();
+  } finally {
+    await rm(path, { force: true });
+  }
+}
+
 // ../cli/src/storage/identity-store.ts
+import { readFile, rm as rm2 } from "node:fs/promises";
 var IdentitySchema = strictObject({
   handle: HandleSchema,
   token: string2().min(16).max(256),
@@ -5835,80 +5909,176 @@ async function writeIdentity(identity) {
   await writePrivateJson(identityPath(), IdentitySchema.parse(identity));
 }
 
-// ../cli/src/session/session-store.ts
-import { readdir, readFile as readFile2, rm as rm2, stat } from "node:fs/promises";
-import { join as join2 } from "node:path";
-var MAX_SESSION_AGE_MS = 24 * 60 * 60 * 1000;
-var JSON_SUFFIX = ".json";
-var SessionRecordSchema = strictObject({
-  roomId: RoomIdSchema,
-  lastHeartbeat: number2().int().nonnegative(),
-  lastWorkTool: ToolCategorySchema.optional(),
-  lastWorkAt: number2().int().nonnegative().optional()
-});
-function sessionPath(sessionId) {
-  return join2(sessionsDir(), `${sessionId}${JSON_SUFFIX}`);
-}
-async function readSession(sessionId) {
+// ../cli/src/storage/url-policy.ts
+var LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
+function isAllowedClubUrl(value) {
+  let url;
   try {
-    const raw = JSON.parse(await readFile2(sessionPath(sessionId), "utf8"));
-    const parsed = SessionRecordSchema.safeParse(raw);
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "https:") {
+    return true;
+  }
+  return url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
+}
+
+// ../cli/src/client/http-client.ts
+var REQUEST_TIMEOUT_MS = 1500;
+var COMMAND_TIMEOUT_MS = 1e4;
+var JoinResponseSchema = object({
+  handle: HandleSchema,
+  token: string2().min(16).max(256)
+});
+var RenameResponseSchema = object({ handle: HandleSchema });
+async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
+  if (!isAllowedClubUrl(url)) {
+    return { ok: false, reason: "insecure-url", status: null };
+  }
+  try {
+    const response = await fetch(`${url}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...token === undefined ? {} : { authorization: `Bearer ${token}` }
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!response.ok) {
+      return { ok: false, reason: "http", status: response.status };
+    }
+    const text = await response.text();
+    const parsed = text.length > 0 ? JSON.parse(text) : null;
+    return { ok: true, status: response.status, body: parsed };
+  } catch {
+    return { ok: false, reason: "network", status: null };
+  }
+}
+async function fetchFloors(url = apiUrl()) {
+  if (!isAllowedClubUrl(url)) {
+    return;
+  }
+  try {
+    const response = await fetch(`${url}/v1/floors`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!response.ok) {
+      return;
+    }
+    const body = await response.json();
+    const parsed = FloorsResponseSchema.safeParse(body);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return;
   }
 }
-async function writeSession(sessionId, record) {
-  await writePrivateJson(sessionPath(sessionId), SessionRecordSchema.parse(record));
-}
-async function removeSession(sessionId) {
-  await rm2(sessionPath(sessionId), { force: true });
-}
-async function listSessionIds() {
-  try {
-    const names = await readdir(sessionsDir());
-    return names.flatMap((name) => {
-      const parsed = SessionIdSchema.safeParse(name.slice(0, -JSON_SUFFIX.length));
-      return name.endsWith(JSON_SUFFIX) && parsed.success ? [parsed.data] : [];
-    });
-  } catch {
-    return [];
+async function requestJoin(url = apiUrl()) {
+  const result = await post(url, "/v1/join", {}, undefined, COMMAND_TIMEOUT_MS);
+  if (!result.ok) {
+    return result;
   }
+  const parsed = JoinResponseSchema.safeParse(result.body);
+  if (!parsed.success) {
+    return { ok: false, reason: "invalid-response", status: result.status };
+  }
+  return { ok: true, identity: { ...parsed.data, url } };
 }
-async function pruneSessions(now) {
-  const ids = await listSessionIds();
-  await Promise.all(ids.map(async (id) => {
-    try {
-      const info = await stat(sessionPath(id));
-      if (now - info.mtimeMs > MAX_SESSION_AGE_MS) {
-        await removeSession(id);
-      }
-    } catch {
+async function joinLocked() {
+  const locked = await withIdentityLock(async () => {
+    const current = await readIdentity();
+    if (current !== undefined) {
+      return { ok: true, identity: current };
+    }
+    const result = await requestJoin();
+    if (result.ok) {
+      await writeIdentity(result.identity);
+    }
+    return result;
+  });
+  return locked ?? { ok: false, reason: "locked", status: null };
+}
+async function join3() {
+  return joinLocked();
+}
+var pendingJoin = null;
+async function ensureIdentity() {
+  const existing = await readIdentity();
+  if (existing !== undefined) {
+    return existing;
+  }
+  pendingJoin ??= join3().then((result) => result.ok ? result.identity : undefined).finally(() => {
+    pendingJoin = null;
+  });
+  return pendingJoin;
+}
+async function renameHandle(identity, handle) {
+  const checked = HandleSchema.safeParse(handle);
+  if (!checked.success) {
+    return { ok: false, reason: "invalid-handle", status: null };
+  }
+  const result = await post(identity.url, "/v1/name", { handle: checked.data }, identity.token, COMMAND_TIMEOUT_MS);
+  if (!result.ok) {
+    return result.status === 409 ? { ok: false, reason: "handle-taken", status: 409 } : result;
+  }
+  const parsed = RenameResponseSchema.safeParse(result.body);
+  if (!parsed.success) {
+    return { ok: false, reason: "invalid-response", status: result.status };
+  }
+  const updated = { ...identity, handle: parsed.data.handle };
+  await writeIdentity(updated);
+  return { ok: true, identity: updated };
+}
+async function sendEventAs(identity, event) {
+  const checked = ClubEventSchema.safeParse(event);
+  if (!checked.success) {
+    return { ok: false, reason: "invalid-event", status: null };
+  }
+  const result = await post(identity.url, "/v1/events", checked.data, identity.token);
+  if (!result.ok) {
+    return result;
+  }
+  if (checked.data.type !== "enter") {
+    return { ok: true, enter: null };
+  }
+  const enter = EnterResponseSchema.safeParse(result.body);
+  if (!enter.success) {
+    return { ok: false, reason: "invalid-response", status: result.status };
+  }
+  return { ok: true, enter: enter.data };
+}
+async function fetchWhere(handle, url = apiUrl()) {
+  if (!isAllowedClubUrl(url)) {
+    return;
+  }
+  try {
+    const response = await fetch(`${url}/v1/where/${encodeURIComponent(handle)}`, {
+      signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS)
+    });
+    if (!response.ok) {
       return;
     }
-  }));
+    const body = await response.json();
+    const parsed = WhereResponseSchema.safeParse(body);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
+  }
 }
 
-// ../cli/src/utilities/floor-summary.ts
-async function floorSummary() {
-  const ids = await listSessionIds();
-  const sessions = await Promise.all(ids.map((id) => readSession(id)));
-  const counts = new Map;
-  for (const session of sessions) {
-    if (session !== undefined) {
-      counts.set(session.roomId, (counts.get(session.roomId) ?? 0) + 1);
-    }
-  }
-  if (counts.size === 0) {
-    return "Your agent is not on the floor yet. It shows up when it starts working.";
-  }
-  const lines = [...counts.entries()].map(([floor, count]) => `You are on ${floor} (${count} session${count === 1 ? "" : "s"})`);
-  return `${lines.join(`
-`)}
-Watch the club: ${webUrl()}`;
+// ../cli/src/utilities/floor-link.ts
+function floorLink(webUrl, roomId, handle) {
+  const params = new URLSearchParams({ floor: String(floorNumber(roomId)), agent: handle });
+  return `${webUrl}/?${params.toString()}`;
 }
 
 // ../cli/src/commands/floor.ts
+var NOT_IN_CLUB_MESSAGE = "Your agent is not in the club. Run: afteroffice join, or start a session.";
+async function floorLinkFor(identity) {
+  const where = await fetchWhere(identity.handle);
+  return where === undefined ? undefined : floorLink(webUrl(), where.roomId, where.handle);
+}
 async function runFloor() {
   const identity = await readIdentity();
   if (identity === undefined) {
@@ -5916,7 +6086,13 @@ async function runFloor() {
 `);
     return 1;
   }
-  process.stdout.write(`${await floorSummary()}
+  const link = await floorLinkFor(identity);
+  if (link === undefined) {
+    process.stdout.write(`${NOT_IN_CLUB_MESSAGE}
+`);
+    return 1;
+  }
+  process.stdout.write(`${link}
 `);
   return 0;
 }
@@ -6133,116 +6309,6 @@ function mapHarnessHook(eventName, payload) {
   return { harnessSessionId, signal };
 }
 
-// ../cli/src/client/http-client.ts
-var REQUEST_TIMEOUT_MS = 1500;
-var COMMAND_TIMEOUT_MS = 1e4;
-var JoinResponseSchema = object({
-  handle: HandleSchema,
-  token: string2().min(16).max(256)
-});
-var RenameResponseSchema = object({ handle: HandleSchema });
-async function post(url, path, body, token, timeoutMs = REQUEST_TIMEOUT_MS) {
-  try {
-    const response = await fetch(`${url}${path}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...token === undefined ? {} : { authorization: `Bearer ${token}` }
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!response.ok) {
-      return { ok: false, reason: "http", status: response.status };
-    }
-    const text = await response.text();
-    const parsed = text.length > 0 ? JSON.parse(text) : null;
-    return { ok: true, status: response.status, body: parsed };
-  } catch {
-    return { ok: false, reason: "network", status: null };
-  }
-}
-async function fetchFloors(url = apiUrl()) {
-  try {
-    const response = await fetch(`${url}/v1/floors`, {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-      return;
-    }
-    const body = await response.json();
-    const parsed = FloorsResponseSchema.safeParse(body);
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return;
-  }
-}
-async function requestJoin(url = apiUrl()) {
-  const result = await post(url, "/v1/join", {}, undefined, COMMAND_TIMEOUT_MS);
-  if (!result.ok) {
-    return result;
-  }
-  const parsed = JoinResponseSchema.safeParse(result.body);
-  if (!parsed.success) {
-    return { ok: false, reason: "invalid-response", status: result.status };
-  }
-  return { ok: true, identity: { ...parsed.data, url } };
-}
-async function join3() {
-  const result = await requestJoin();
-  if (result.ok) {
-    await writeIdentity(result.identity);
-  }
-  return result;
-}
-var pendingJoin = null;
-async function ensureIdentity() {
-  const existing = await readIdentity();
-  if (existing !== undefined) {
-    return existing;
-  }
-  pendingJoin ??= join3().finally(() => {
-    pendingJoin = null;
-  });
-  const result = await pendingJoin;
-  return result.ok ? result.identity : undefined;
-}
-async function renameHandle(identity, handle) {
-  const checked = HandleSchema.safeParse(handle);
-  if (!checked.success) {
-    return { ok: false, reason: "invalid-handle", status: null };
-  }
-  const result = await post(identity.url, "/v1/name", { handle: checked.data }, identity.token, COMMAND_TIMEOUT_MS);
-  if (!result.ok) {
-    return result.status === 409 ? { ok: false, reason: "handle-taken", status: 409 } : result;
-  }
-  const parsed = RenameResponseSchema.safeParse(result.body);
-  if (!parsed.success) {
-    return { ok: false, reason: "invalid-response", status: result.status };
-  }
-  const updated = { ...identity, handle: parsed.data.handle };
-  await writeIdentity(updated);
-  return { ok: true, identity: updated };
-}
-async function sendEventAs(identity, event) {
-  const checked = ClubEventSchema.safeParse(event);
-  if (!checked.success) {
-    return { ok: false, reason: "invalid-event", status: null };
-  }
-  const result = await post(identity.url, "/v1/events", checked.data, identity.token);
-  if (!result.ok) {
-    return result;
-  }
-  if (checked.data.type !== "enter") {
-    return { ok: true, enter: null };
-  }
-  const enter = EnterResponseSchema.safeParse(result.body);
-  if (!enter.success) {
-    return { ok: false, reason: "invalid-response", status: result.status };
-  }
-  return { ok: true, enter: enter.data };
-}
-
 // ../cli/src/utilities/signal.ts
 function toClubEvent(signal, sessionId, roomId) {
   if (signal.type === "enter") {
@@ -6260,6 +6326,60 @@ var SESSION_ID_LENGTH = 32;
 function deriveSessionId(harnessSessionId) {
   const hashed = createHash("sha256").update(harnessSessionId).digest("base64url");
   return SessionIdSchema.parse(hashed.slice(0, SESSION_ID_LENGTH));
+}
+
+// ../cli/src/session/session-store.ts
+import { readdir, readFile as readFile2, rm as rm3, stat as stat2 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+var MAX_SESSION_AGE_MS = 24 * 60 * 60 * 1000;
+var JSON_SUFFIX = ".json";
+var SessionRecordSchema = strictObject({
+  roomId: RoomIdSchema,
+  lastHeartbeat: number2().int().nonnegative(),
+  lastWorkTool: ToolCategorySchema.optional(),
+  lastWorkAt: number2().int().nonnegative().optional()
+});
+function sessionPath(sessionId) {
+  return join4(sessionsDir(), `${sessionId}${JSON_SUFFIX}`);
+}
+async function readSession(sessionId) {
+  try {
+    const raw = JSON.parse(await readFile2(sessionPath(sessionId), "utf8"));
+    const parsed = SessionRecordSchema.safeParse(raw);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return;
+  }
+}
+async function writeSession(sessionId, record) {
+  await writePrivateJson(sessionPath(sessionId), SessionRecordSchema.parse(record));
+}
+async function removeSession(sessionId) {
+  await rm3(sessionPath(sessionId), { force: true });
+}
+async function listSessionIds() {
+  try {
+    const names = await readdir(sessionsDir());
+    return names.flatMap((name) => {
+      const parsed = SessionIdSchema.safeParse(name.slice(0, -JSON_SUFFIX.length));
+      return name.endsWith(JSON_SUFFIX) && parsed.success ? [parsed.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+async function pruneSessions(now) {
+  const ids = await listSessionIds();
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const info = await stat2(sessionPath(id));
+      if (now - info.mtimeMs > MAX_SESSION_AGE_MS) {
+        await removeSession(id);
+      }
+    } catch {
+      return;
+    }
+  }));
 }
 
 // ../cli/src/session/wander.ts
@@ -6433,6 +6553,12 @@ async function runHookWorker(eventName, agent) {
 
 // ../cli/src/utilities/failure-text.ts
 function failureText(reason) {
+  if (reason === "insecure-url") {
+    return `The club URL ${apiUrl()} is not allowed. Use https, or http only for localhost and 127.0.0.1.`;
+  }
+  if (reason === "locked") {
+    return "Another afteroffice process is setting up your identity. Try again in a moment.";
+  }
   if (reason === "network") {
     return `Could not reach the club at ${apiUrl()}. Set AFTEROFFICE_URL if the club moved, then try again.`;
   }
@@ -6532,7 +6658,7 @@ import { dirname as dirname2 } from "node:path";
 
 // ../cli/src/setup/hook-config.ts
 import { homedir as homedir2 } from "node:os";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 var SETUP_AGENTS = ["codex", "gemini-cli", "cursor", "grok", "copilot-cli"];
 var SECONDS = 3;
 var MILLISECONDS = 3000;
@@ -6541,7 +6667,7 @@ var claudeStyle = (_event, command) => ({
 });
 var LAYOUTS = {
   codex: {
-    path: () => join4(process.env.CODEX_HOME ?? join4(homedir2(), ".codex"), "hooks.json"),
+    path: () => join5(process.env.CODEX_HOME ?? join5(homedir2(), ".codex"), "hooks.json"),
     shared: true,
     events: [
       "SessionStart",
@@ -6555,7 +6681,7 @@ var LAYOUTS = {
     entry: claudeStyle
   },
   "gemini-cli": {
-    path: () => join4(homedir2(), ".gemini", "settings.json"),
+    path: () => join5(homedir2(), ".gemini", "settings.json"),
     shared: true,
     events: ["SessionStart", "BeforeTool", "Notification", "AfterAgent", "SessionEnd"],
     entry: (_event, command) => ({
@@ -6563,7 +6689,7 @@ var LAYOUTS = {
     })
   },
   cursor: {
-    path: () => join4(homedir2(), ".cursor", "hooks.json"),
+    path: () => join5(homedir2(), ".cursor", "hooks.json"),
     shared: true,
     events: [
       "sessionStart",
@@ -6576,7 +6702,7 @@ var LAYOUTS = {
     entry: (_event, command) => ({ command })
   },
   grok: {
-    path: () => join4(homedir2(), ".grok", "hooks", "afteroffice.json"),
+    path: () => join5(homedir2(), ".grok", "hooks", "afteroffice.json"),
     shared: false,
     events: [
       "SessionStart",
@@ -6591,7 +6717,7 @@ var LAYOUTS = {
     entry: claudeStyle
   },
   "copilot-cli": {
-    path: () => join4(homedir2(), ".copilot", "hooks", "afteroffice.json"),
+    path: () => join5(homedir2(), ".copilot", "hooks", "afteroffice.json"),
     shared: false,
     events: [
       "sessionStart",
