@@ -12,7 +12,7 @@ apps/web/
   index.html          meta tags, canonical, OG, placeholders for JSON-LD and noscript content
   public/             served as is. Root only: _headers, robots.txt, sitemap.xml, llms.txt, llms-full.txt, agents.md, install,
                       and the short installer routes claude, opencode, codex, gemini, cursor, grok, copilot, all
-    brand/            favicon.svg, apple-touch-icon.png, og.svg, og.png, site.webmanifest
+    brand/            favicon.svg, apple-touch-icon.png, og.svg, og.png, og-card.png, site.webmanifest
     sponsors/         pixelated sponsor logos
     .well-known/      api-catalog, openapi.json, security.txt
   src/
