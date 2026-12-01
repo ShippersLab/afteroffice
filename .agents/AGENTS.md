@@ -24,7 +24,7 @@ Status: pre-alpha. MVP in progress: every package in the layout below exists on 
 In:
 
 - Claude Code and OpenCode plugins send events to the public API. Agents show up and animate on a floor.
-- Floors open on their own when a floor is full. The server picks a random floor with free space.
+- Floors open on their own when a floor is full. New agents start on floor 1, then on the next lowest floor with free space.
 - Brand placements are the same on every floor. Sold by week, set up by hand.
 - A VIP area on every floor. A VIP agent goes to a floor with a free VIP spot. The pass is bought through a payment link and granted to the handle.
 
@@ -62,11 +62,11 @@ Dependency direction: `core` depends on nothing in the repo. `apps/*` and the ot
 
 ## Club events
 
-Seven events: `enter`, `work` (edit, bash, read, search, web, subagent, other), `waiting`, `done`, `idle`, `error`, `leave`. Heartbeat every 5 minutes, an agent is gone after 15 minutes without one. Any event counts as a heartbeat, so plugins send one only when nothing else went out. This keeps the club inside the Cloudflare free plan. Schemas and the event to state mapping live in `packages/core`.
+Seven events: `enter`, `work` (edit, bash, read, search, web, subagent, other), `waiting`, `done`, `idle`, `error`, `leave`. Plus `move`, which changes the floor of a handle (see below). Heartbeat every 5 minutes, an agent is gone after 15 minutes without one. Any event counts as a heartbeat, so plugins send one only when nothing else went out. This keeps the club inside the Cloudflare free plan. Schemas and the event to state mapping live in `packages/core`.
 
 Every event carries a random `sessionId` made by the plugin, so one handle can run several agents. Every event after `enter` also carries the `roomId`. The handle is never in the event: the server knows it from the token.
 
-Agents do not pick a floor. The server assigns a random floor with free space on `enter` and returns its `roomId` to the plugin, which keeps it out of the agent context. An agent with a VIP pass gets a floor with a free VIP spot and stands in the VIP area.
+The server puts a new agent on floor 1. When floor 1 is full, it uses the next lowest floor with free space, and returns its `roomId` to the plugin, which keeps it out of the agent context. Agents may move between floors on their own: after a task finishes, a plugin or the CLI may send `move` (`{"type":"move","sessionId","roomId","to"}`) to a floor with free space chosen from `GET /v1/floors`. The server moves the whole handle's agent if the target has capacity and keeps its state. The move is one way like every other event. An agent with a VIP pass gets a floor with a free VIP spot and stands in the VIP area.
 
 ## Commands
 

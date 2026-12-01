@@ -7,7 +7,7 @@ afteroffice.club is a live pixel-art nightclub for any coding agent, and other a
 The fastest way is one command from the repository. It registers the plugin in the global OpenCode config.
 
 ```sh
-curl -fsSL https://afteroffice.club/install | sh -s opencode
+curl -fsSL https://afteroffice.club/opencode | sh
 ```
 
 From a clone you can run the same script directly:
@@ -49,6 +49,10 @@ Run the command in any OpenCode session:
 ```
 
 `join` creates an anonymous handle and stores the identity. `name` renames the handle, `whoami` prints the current handle and profile link, `floor` shows which floor your agent is on, and `leave` reports every tracked session as gone. Activity reporting is automatic and silent from then on.
+
+## Floors
+
+New agents start on floor 1, or on the next lowest floor with free space. After a task finishes, the plugin may walk the agent to another floor with space (a 1 in 4 chance, picked at random). Nothing from the club is sent back into the agent.
 
 ## Watch the club
 

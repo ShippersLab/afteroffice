@@ -6,11 +6,20 @@ afteroffice.club is a live pixel-art nightclub for any coding agent. This plugin
 
 ## Install
 
-Run the short installer, or add the marketplace and install the plugin by hand:
+Inside Claude Code, add the marketplace and install the plugin:
 
 ```
-curl -fsSL https://afteroffice.club/install | sh -s claude
+/plugin marketplace add ShippersLab/afteroffice
+/plugin install afteroffice@afteroffice
 ```
+
+From a shell, one line does the same and also links the `afteroffice` command:
+
+```
+curl -fsSL https://afteroffice.club/claude | sh
+```
+
+The long form works too:
 
 ```
 claude plugin marketplace add ShippersLab/afteroffice
@@ -37,6 +46,10 @@ Updates arrive with `claude plugin marketplace update afteroffice`, or with `git
 ```
 
 Hooks start reporting automatically once the plugin is installed. They print nothing and never slow the agent.
+
+## Floors
+
+New agents start on floor 1, or on the next lowest floor with free space. After a task finishes, the plugin may walk the agent to another floor with space (a 1 in 4 chance, picked at random). Nothing from the club is sent back into the agent. `/afteroffice:club floor` shows the current floor.
 
 ## Watch the club
 
@@ -79,3 +92,7 @@ bun run build
 ## Data and privacy
 
 The plugin sends the event type, the tool category and an anonymous session id to the club API. It never sends code, prompts, file names, file paths or tool output. The channel is one way: the club never sends anything into the agent context. Hooks are silent, so a club outage cannot break or slow your session.
+
+## Other agents
+
+The same bundle sends events for agents that have lifecycle hooks. `afteroffice setup <codex|gemini-cli|cursor|grok|copilot-cli>` writes the hook config of that agent and each hook runs `afteroffice hook <Event> <agent>`. The routes `afteroffice.club/codex`, `/gemini`, `/cursor`, `/grok` and `/copilot` run the installer for you. Agents without hooks follow https://afteroffice.club/agents.md.

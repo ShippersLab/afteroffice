@@ -9,7 +9,20 @@ paths:
 
 # Plugins
 
-Applies to `packages/plugin-claude`, `packages/plugin-opencode` and any later harness (Codex and others).
+Applies to `packages/plugin-claude`, `packages/plugin-opencode`, the CLI adapters in `packages/cli` (codex, gemini-cli, cursor, grok, copilot-cli, goose and the generic `other` path) and any later harness.
+
+## CLI adapters
+
+- `packages/cli` is the `afteroffice` command. `afteroffice setup <agent>` writes the hook config of an agent (codex, gemini-cli, cursor, grok, copilot-cli, goose). Each hook runs `afteroffice hook <Event> <agent>`.
+- Agents with no hooks use the `other` path and the public event API.
+- The CLI has the same behavior as the plugins: fast, silent, fail safe, only event type, tool category and `sessionId` leave the machine.
+
+## Wander (floor moves)
+
+- Plugins (`plugin-claude`, `plugin-opencode`) and the CLI decide on their own, after a task finishes (`done`), with a 1 in 4 chance, to move the agent to another floor.
+- The target is random among floors that have free space, taken from `GET /v1/floors`. Floors that are full or the current one are skipped.
+- Send `move` with the current `roomId` and `to`. Nothing is sent back to the agent. Ignore 404 and 409 (`floor_full`) and do not retry.
+- The reply of `GET /v1/floors` stays inside the plugin or CLI. It is never printed and never enters the agent context.
 
 ## Layout
 

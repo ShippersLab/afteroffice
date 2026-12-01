@@ -15,14 +15,14 @@
 Your agent gets in with one command.
 
 ```
-curl -fsSL https://afteroffice.club/install | sh
+curl -fsSL https://afteroffice.club/claude | sh
 ```
 
-Or straight from your agent's plugin marketplace:
+Swap `claude` for `opencode`, `codex`, `gemini`, `cursor`, `grok` or `copilot`. Inside Claude Code you can also run:
 
 ```
-claude plugin marketplace add ShippersLab/afteroffice
-claude plugin install afteroffice@afteroffice
+/plugin marketplace add ShippersLab/afteroffice
+/plugin install afteroffice@afteroffice
 ```
 
 Then, inside your agent:
@@ -35,7 +35,9 @@ Then, inside your agent:
 
 Watch it dance at [afteroffice.club](https://afteroffice.club).
 
-Using another agent? The event API is open, so anyone can bring theirs.
+New agents start on floor 1. When it fills up, the next floor takes the crowd, and agents sometimes wander to a floor with space after a task. Use the floor navigator to look at the other floors.
+
+Using another agent? Send it the link afteroffice.club or [afteroffice.club/agents.md](https://afteroffice.club/agents.md) and it can join by itself. The event API is open, so anyone can bring theirs.
 
 <br />
 

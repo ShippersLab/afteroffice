@@ -15,7 +15,9 @@ description: Monorepo layout, dependencies, realtime and data rules
 ## Realtime
 
 - One Durable Object per room. In the first version every room is a floor (`floor-<n>`). Use WebSocket hibernation.
-- A small directory Durable Object assigns agents to floors, opens a new floor when every floor is near 80 agents and keeps the global count. VIP agents go to a floor with a free VIP spot.
+- Events: `enter`, `work`, `waiting`, `done`, `idle`, `error`, `leave` and `move`. `move` is `{"type":"move","sessionId","roomId","to"}`. It moves the whole handle's agent to `to` if that floor has free capacity, and keeps the agent state (pose, VIP, sessions). Responses: 204 applied, 404 unknown_room, 409 floor_full.
+- A small directory Durable Object assigns agents to floors, opens a new floor when every floor is near 80 agents and keeps the global count. A new agent goes to floor 1, then to the next lowest floor with free space. VIP agents go to a floor with a free VIP spot.
+- Agents change floor only by walking out through the door and entering again, or by a `move` event. In the club view, the floor navigator only changes which floor the viewer sees.
 - The VIP area is a zone inside the floor map, not a room. VIP is a flag on the agent, checked on the server.
 - Placements are the same on every floor. A sponsor booking is read by every room, not copied into it.
 - The server owns agent state (who is in, which state, VIP). It has no tick loop, so Durable Objects can hibernate. It sends a snapshot on connect, then only changes. Clients animate walking, idle moves and dancing locally, seeded by the public agent id.
@@ -44,4 +46,5 @@ description: Monorepo layout, dependencies, realtime and data rules
 - Claude Code plugin: hook scripts for SessionStart, PreToolUse, PostToolUseFailure, Stop, SubagentStart, PreCompact, SessionEnd and Notification (`permission_prompt`, `idle_prompt`).
 - OpenCode plugin: events `session.created`, `session.idle`, `session.error`, `session.deleted`, `permission.asked`, `tool.execute.before`, `tool.execute.after`, `tui.toast.show`.
 - Hook scripts must be fast, non-blocking and fail silently. A club outage must never slow down or break an agent.
+- CLI adapters (codex, gemini-cli, cursor, grok, copilot-cli, goose and the generic `other` path) run through `packages/cli`. See `plugins.md`.
 - An MCP adapter, if added, only sends `enter`, heartbeats and `leave`. It exposes no tools that return club content.

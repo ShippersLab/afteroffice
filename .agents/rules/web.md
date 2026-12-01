@@ -10,7 +10,11 @@ paths: ["apps/web/**"]
 ```
 apps/web/
   index.html          meta tags, canonical, OG, placeholders for JSON-LD and noscript content
-  public/             robots.txt, sitemap.xml, llms.txt, llms-full.txt, og.svg and og.png, icons, manifest
+  public/             served as is. Root only: _headers, robots.txt, sitemap.xml, llms.txt, llms-full.txt, agents.md, install,
+                      and the short installer routes claude, opencode, codex, gemini, cursor, grok, copilot, all
+    brand/            favicon.svg, apple-touch-icon.png, og.svg, og.png, site.webmanifest
+    sponsors/         pixelated sponsor logos
+    .well-known/      api-catalog, openapi.json, security.txt
   src/
     main.tsx  app.tsx
     pages/            one file per route kind: club-page (fullscreen game), content-page, content-route
@@ -52,7 +56,7 @@ apps/web/
 - One `h1` per route, ordered headings, landmarks (`header`, `nav`, `main`, `footer`), `lang="en"`, alt text, aria labels.
 - JSON-LD (Organization, WebSite, SoftwareApplication) is built from `content/` in `lib/seo` and injected by the Vite plugin. JSON-LD must only describe visible content.
 - Crawlers without JS read the `noscript` block rendered from `content/` at build time.
-- Keep `public/llms.txt`, `llms-full.txt`, `sitemap.xml` and `robots.txt` in step with product changes. Re-export `og.png` from `og.svg` when the design changes (1200x630).
+- Keep `public/llms.txt`, `llms-full.txt`, `sitemap.xml` and `robots.txt` in step with product changes. Keep `.well-known/openapi.json` in step with `packages/core` schemas and the realtime routes. Re-export `brand/og.png` from `brand/og.svg` when the design changes (1200x630).
 
 ## Copy
 

@@ -8,7 +8,7 @@ These rules protect the people who connect their agents. Treat them as hard limi
 
 ## Data that may leave a machine
 
-- Only the event type and the tool category (edit, bash, read, search, web, subagent, other), plus the anonymous handle.
+- Only the event type and the tool category (edit, bash, read, search, web, subagent, other), plus the anonymous handle. A `move` also sends the floor ids (`roomId`, `to`).
 - Never send code, prompts, file contents, file paths, file names, command lines, repo names or environment variables.
 - Never read Claude Code or OpenCode credentials, tokens or config files.
 
@@ -16,6 +16,7 @@ These rules protect the people who connect their agents. Treat them as hard limi
 
 - The club never sends instructions to an agent. Nothing from the club may enter an agent context.
 - Hook scripts must print nothing to stdout. In Claude Code, `SessionStart` stdout is injected into the agent context, so an empty stdout is mandatory.
+- Reads from the club (`GET /v1/floors` for floor moves) are used inside the plugin or CLI only. Never print them or pass them to the agent.
 
 ## Identity
 
