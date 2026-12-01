@@ -8,7 +8,7 @@ export const ClubEntrance = () => (
   >
     <div className="flex flex-col items-center gap-6 px-6 text-center">
       <div className="flex animate-rise items-center gap-3">
-        <img alt="" className="pixelated size-10" height={40} src="/favicon.svg" width={40} />
+        <img alt="" className="pixelated size-10" height={40} src="/brand/favicon.svg" width={40} />
         <span className="font-display text-2xl font-bold tracking-[-0.02em] text-ivory sm:text-3xl">
           afteroffice<span className="text-magenta">.club</span>
         </span>

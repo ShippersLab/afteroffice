@@ -15,7 +15,7 @@ export const Logo = ({ size = "md" }: { size?: keyof typeof SIZES }) => {
     >
       <img
         className={`pixelated ${look.image}`}
-        src="/favicon.svg"
+        src="/brand/favicon.svg"
         alt=""
         width={look.px}
         height={look.px}

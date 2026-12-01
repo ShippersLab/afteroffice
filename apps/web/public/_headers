@@ -5,5 +5,78 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: frame-ancestors 'none'
 
+/
+  Link: </.well-known/api-catalog>; rel="api-catalog"
+  Link: </llms.txt>; rel="describedby"; type="text/plain"
+  Link: </agents.md>; rel="alternate"; type="text/markdown"
+  Link: </.well-known/openapi.json>; rel="service-desc"; type="application/json"
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/brand/*
+  Cache-Control: public, max-age=86400
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+
+/install
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/claude
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/opencode
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/codex
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/gemini
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/cursor
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/grok
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/copilot
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/all
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/agents.md
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+
+/.well-known/api-catalog
+  Content-Type: application/linkset+json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+
+/.well-known/openapi.json
+  Content-Type: application/json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=3600
+
+/.well-known/security.txt
+  Content-Type: text/plain; charset=utf-8

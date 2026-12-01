@@ -12,6 +12,7 @@ export const CodeBlock = ({ code }: { code: string }) => {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
+
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), RESET_MS);
     } catch {
@@ -21,7 +22,7 @@ export const CodeBlock = ({ code }: { code: string }) => {
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-sm border border-line bg-ink/70 py-2 pr-2 pl-4">
-      <code className="min-w-0 flex-1 whitespace-pre-wrap py-1 font-mono text-xs leading-relaxed text-lilac wrap-anywhere">
+      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-xs leading-relaxed text-lilac [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {code}
       </code>
       <button

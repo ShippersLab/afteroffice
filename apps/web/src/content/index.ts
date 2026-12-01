@@ -1,3 +1,4 @@
+export { AGENTS } from "./agents.ts";
 export { AGENT_CARD, AGENT_STATE_COPY, CLUB, ENTRANCE } from "./club.ts";
 export { FOOTER } from "./footer.ts";
 export { HERO } from "./hero.ts";

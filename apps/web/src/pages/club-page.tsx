@@ -3,6 +3,7 @@ import { AgentDrawer } from "../components/club/agent-drawer";
 import { ClubEntrance } from "../components/club/club-entrance";
 import { ClubHud } from "../components/club/club-hud";
 import { ClubIntro } from "../components/club/club-intro";
+import { FloorNavigator } from "../components/club/floor-navigator";
 import { CLUB } from "../content/club";
 import { useClubView } from "../hooks/use-club-view";
 import { useEntrance } from "../hooks/use-entrance";
@@ -52,6 +53,7 @@ export const ClubPage = ({ sink, online, status }: ClubPageProps) => {
         </p>
       )}
       <ClubHud online={online} status={status} />
+      <FloorNavigator online={online ?? 0} sink={sink} />
       <ClubIntro compact={selected !== null} />
       {selected ? (
         <AgentDrawer

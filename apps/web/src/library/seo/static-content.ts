@@ -1,3 +1,4 @@
+import { AGENTS } from "../../content/agents.ts";
 import { HERO } from "../../content/hero.ts";
 import { HOW_IT_WORKS } from "../../content/how-it-works.ts";
 import { JOIN } from "../../content/join.ts";
@@ -36,6 +37,17 @@ export const renderStaticContent = (): string =>
       ),
     ),
     tag("p", `${JOIN.more.name}. ${JOIN.more.body}`),
+    list(JOIN.more.groups.map((group) => `${group.label}: ${group.command}`)),
+    `<section id="for-ai-agents">`,
+    tag("h2", AGENTS.title),
+    tag("p", AGENTS.lead),
+    `<ol>${AGENTS.steps.map((step) => tag("li", step)).join("")}</ol>`,
+    tag("pre", AGENTS.curl),
+    tag("p", "Keep the session alive every 5 minutes:"),
+    tag("pre", AGENTS.loop),
+    list(AGENTS.installers),
+    tag("p", AGENTS.guideNote),
+    "</section>",
     tag("h2", PRIVACY.title),
     list(PRIVACY.points.map((point) => `${point.title}. ${point.body}`)),
     tag("h2", SPONSORS.title),

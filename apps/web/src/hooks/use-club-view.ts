@@ -37,6 +37,7 @@ export const useClubView = (
   useEffect(() => {
     const element = host.current;
     if (!element) return;
+
     let cancelled = false;
     let view: ClubView | undefined;
 
@@ -44,6 +45,7 @@ export const useClubView = (
       try {
         const engine = await import("@afteroffice/club-engine");
         if (cancelled) return;
+
         const instance = await engine.mountClub(element, {
           reducedMotion: prefersReducedMotion(),
           onSelectAgent: track,

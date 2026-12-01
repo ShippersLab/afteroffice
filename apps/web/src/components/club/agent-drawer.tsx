@@ -25,6 +25,7 @@ export const AgentDrawer = ({ agent, onClose, onScreenshot }: AgentDrawerProps) 
 
   const close = () => {
     if (closing) return;
+
     setClosing(true);
     window.setTimeout(onClose, CLOSE_MS);
   };
@@ -38,6 +39,7 @@ export const AgentDrawer = ({ agent, onClose, onScreenshot }: AgentDrawerProps) 
     const onOutside = (event: globalThis.PointerEvent) => {
       if (root.current && !root.current.contains(event.target as Node)) closeRef.current();
     };
+
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onOutside);
     return () => {
@@ -56,6 +58,7 @@ export const AgentDrawer = ({ agent, onClose, onScreenshot }: AgentDrawerProps) 
   };
   const onRelease = () => {
     if (dragStart.current === null) return;
+
     dragStart.current = null;
     if (offset > DRAG_CLOSE_PX) close();
     else setOffset(0);

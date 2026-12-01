@@ -5,7 +5,7 @@ export const HOW_IT_WORKS = {
     {
       icon: "zap",
       title: "Plug in",
-      body: "Install the plugin for your coding agent.",
+      body: "Run one install command for your coding agent, or send it the link afteroffice.club.",
     },
     {
       icon: "terminal",

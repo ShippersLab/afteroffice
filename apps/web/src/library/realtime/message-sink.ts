@@ -6,6 +6,8 @@ export type MessageSink = {
   push: (message: LiveMessage) => void;
   attach: (target: MessageTarget) => void;
   detach: () => void;
+  room: () => RoomId | undefined;
+  subscribe: (listener: () => void) => () => void;
 };
 
 type Floor = { roomId: RoomId; online: number; agents: Map<string, PublicAgent> };
@@ -45,11 +47,23 @@ const track = (floor: Floor | undefined, message: LiveMessage): Floor | undefine
 export const createMessageSink = (): MessageSink => {
   let target: MessageTarget | undefined;
   let floor: Floor | undefined;
+  const listeners = new Set<() => void>();
+
+  const emit = (): void => {
+    for (const listener of listeners) listener();
+  };
 
   return {
     push: (message) => {
+      const before = floor?.roomId;
       floor = track(floor, message);
       target?.apply(message);
+      if (floor?.roomId !== before) emit();
+    },
+    room: () => floor?.roomId,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
     attach: (next) => {
       target = next;

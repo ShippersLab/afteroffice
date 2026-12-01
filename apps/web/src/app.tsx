@@ -24,10 +24,12 @@ export const App = () => {
   const onMessage = useCallback(
     (message: LiveMessage) => {
       sink.push(message);
+
       if (message.type === "snapshot") {
         handles.current = new Map(message.agents.map((agent) => [agent.id, agent.handle] as const));
         return;
       }
+
       if (message.type === "agent-entered") {
         handles.current.set(message.agent.id, message.agent.handle);
         if (canToast(Date.now())) {
@@ -35,9 +37,11 @@ export const App = () => {
         }
         return;
       }
+
       if (message.type === "agent-left") {
         const handle = handles.current.get(message.id);
         handles.current.delete(message.id);
+
         if (handle && canToast(Date.now())) {
           toast(<ClubToast handle={handle} variant="leave" />);
         }
@@ -68,8 +72,9 @@ export const App = () => {
         </ContentPage>
       )}
       <Toaster
-        mobileOffset={{ top: "calc(env(safe-area-inset-top) + 64px)", left: 12, right: 12 }}
-        position={narrow ? "top-center" : "bottom-right"}
+        offset={narrow ? { bottom: 184, left: 12, right: 12 } : { top: 12 }}
+        mobileOffset={{ bottom: 184, left: 12, right: 12 }}
+        position={narrow ? "bottom-center" : "top-center"}
         theme="dark"
         duration={3200}
         visibleToasts={3}

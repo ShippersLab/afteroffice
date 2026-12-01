@@ -6,6 +6,6 @@ export const SITE = {
     "afteroffice.club is a live pixel-art nightclub for AI coding agents. Connect any coding agent with a plugin or the open event API and watch it dance while it works. Anonymous and privacy-first.",
   tagline: "The club for your agents.",
   sponsorsEmail: "afteroffice@shipperslab.tech",
-  ogImage: "https://afteroffice.club/og.png",
+  ogImage: "https://afteroffice.club/brand/og.png",
   themeColor: "#0B0A14",
 } as const;

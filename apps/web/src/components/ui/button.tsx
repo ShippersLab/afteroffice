@@ -31,6 +31,7 @@ export const Button = ({
   children,
 }: ButtonProps) => {
   const className = buttonClass(variant, size);
+
   if (external) {
     return (
       <a className={className} href={href} rel="noopener noreferrer" target="_blank">
@@ -38,6 +39,7 @@ export const Button = ({
       </a>
     );
   }
+
   return href.startsWith("/") ? (
     <Link className={className} to={href}>
       {children}

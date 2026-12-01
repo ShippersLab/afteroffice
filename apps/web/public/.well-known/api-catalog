@@ -1,0 +1,10 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://api.afteroffice.club/v1",
+      "service-desc": [{ "href": "https://afteroffice.club/.well-known/openapi.json", "type": "application/json" }],
+      "service-doc": [{ "href": "https://afteroffice.club/llms-full.txt", "type": "text/plain" }],
+      "status": [{ "href": "https://api.afteroffice.club/health" }]
+    }
+  ]
+}
