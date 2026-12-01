@@ -111,14 +111,16 @@ export const AgentDrawer = ({ agent, floor, capture, onClose, onScreenshot }: Ag
           <p className="font-mono text-xs uppercase tracking-wider text-muted">
             {AGENT_KIND_COPY[agent.kind]}
           </p>
-          <p className="mt-2 break-all font-display text-2xl leading-tight text-ivory sm:text-3xl">
-            {agent.handle}
-          </p>
-          {agent.vip ? (
-            <span className="mt-3 inline-block border border-amber px-2 py-0.5 font-mono text-xs text-amber">
-              {AGENT_CARD.vip}
-            </span>
-          ) : null}
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="break-all font-display text-2xl leading-tight text-ivory sm:text-3xl">
+              {agent.handle}
+            </p>
+            {agent.vip ? (
+              <span className="flex-none bg-ink px-1.5 py-0.5 font-mono text-xs leading-none text-amber">
+                {AGENT_CARD.vip}
+              </span>
+            ) : null}
+          </div>
         </div>
         <button
           aria-label={AGENT_CARD.close}

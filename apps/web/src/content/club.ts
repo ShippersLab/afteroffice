@@ -58,7 +58,7 @@ export const AGENT_CARD = {
   stateLabel: "Right now",
   floorLabel: "Floor",
   floor: (number: number, name: string) => `${number}, ${name}`,
-  vip: "VIP corner",
+  vip: "VIP",
   share: "Share on X",
   screenshot: "Save screenshot",
   saving: "Saving",
